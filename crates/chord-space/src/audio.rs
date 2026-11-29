@@ -1,11 +1,18 @@
 //! Chord playback: each chord is synthesised into a short WAV buffer and
 //! handed to Bevy's audio. With no audio device Bevy logs a warning and the
-//! sound is simply not heard.
+//! sound is not heard; Bevy then never despawns the player, so old players
+//! are capped here.
 
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
 const SAMPLE_RATE: u32 = 44_100;
+/// Most chord players alive at once; older ones are removed.
+const MAX_PLAYERS: usize = 6;
+
+/// A chord player, numbered in spawn order.
+#[derive(Component)]
+pub struct ChordVoice(u64);
 
 /// Chords waiting to be played: (pitches as MIDI numbers, seconds).
 #[derive(Resource, Default)]
@@ -15,13 +22,28 @@ pub fn play_queued(
     mut queue: ResMut<PlayQueue>,
     mut sources: ResMut<Assets<AudioSource>>,
     mut commands: Commands,
+    live: Query<(Entity, &ChordVoice)>,
+    mut next_id: Local<u64>,
 ) {
+    if queue.0.is_empty() {
+        return;
+    }
+    let mut alive: Vec<(u64, Entity)> = live.iter().map(|(e, v)| (v.0, e)).collect();
+    alive.sort_unstable();
     for (pitches, seconds) in queue.0.drain(..) {
         if pitches.is_empty() {
             continue;
         }
         let source = sources.add(AudioSource { bytes: chord_wav(&pitches, seconds).into() });
-        commands.spawn((AudioPlayer::new(source), PlaybackSettings::DESPAWN));
+        let entity = commands
+            .spawn((AudioPlayer::new(source), PlaybackSettings::DESPAWN, ChordVoice(*next_id)))
+            .id();
+        alive.push((*next_id, entity));
+        *next_id += 1;
+    }
+    let excess = alive.len().saturating_sub(MAX_PLAYERS);
+    for (_, entity) in alive.drain(..excess) {
+        commands.entity(entity).despawn();
     }
 }
 

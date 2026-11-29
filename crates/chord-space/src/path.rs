@@ -52,7 +52,13 @@ impl ProgressionState {
             self.placed = space::Placed::default();
             self.n = n;
             self.playing = None;
-            self.message = Some(format!("Path cleared: it doesn't fit {n} voices."));
+            // Say "doesn't fit" only when that is the whole problem.
+            let only_fit = self.errors.iter().all(|e| e.contains(" needs "));
+            self.message = Some(if only_fit {
+                format!("Path cleared: it doesn't fit {n} voices.")
+            } else {
+                "Path cleared: the text has errors.".to_string()
+            });
         }
     }
 
@@ -121,7 +127,7 @@ pub fn draw(
 
     // Selected chord.
     if let Some(data) = view.selected.and_then(|i| points.data.get(i)) {
-        gizmos.sphere(data.position(view.fold_t), 0.34, Color::WHITE);
+        gizmos.sphere(data.position(view.eased_fold()), 0.34, Color::WHITE);
     }
 
     // Progression path: only once the view has settled, since the raw and

@@ -20,7 +20,7 @@ fn main() {
     let options = Options::from_args();
     let mut view = ViewState::new(options.voices, options.folded, options.progression.clone());
     for (angle, value) in view.angles.iter_mut().zip(&options.angles) {
-        *angle = *value;
+        *angle = value.rem_euclid(std::f64::consts::TAU);
     }
     view.slice = options.slice.filter(|_| view.n >= 4);
     view.colour_by = options.colour_by;

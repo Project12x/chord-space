@@ -19,17 +19,28 @@ fn flattened_note(view: &ViewState) -> String {
     let n = view.n;
     match n {
         2 if view.folded => "2 voices: a flat strip. The two orange ends are the same edge, \
-             joined with a flip (a Mobius strip). Distances on the strip are true."
+             joined with a flip (a Mobius strip). Distances are true within the strip; a move \
+             across an orange edge re-enters at the other one."
             .to_string(),
         2 => "2 voices: nothing is flattened.".to_string(),
+        3 if view.folded => "3 voices: nothing is flattened. Up is transposition (all voices \
+             moving together). The top and bottom triangles are the same face, joined with a \
+             one-third turn: a path leaving one re-enters at the other."
+            .to_string(),
         3 => "3 voices: nothing is flattened. Up is transposition (all voices moving together)."
             .to_string(),
         _ => {
             let hidden: Vec<String> =
                 space::draw_order(n)[3..].iter().map(|&c| direction_name(c)).collect();
             format!(
-                "{n} voices: showing 3 of {n} directions. Hidden until you rotate them in: {}.",
-                hidden.join(", ")
+                "{n} voices: showing 3 of {n} directions. Hidden until you rotate them in: {}.{}",
+                hidden.join(", "),
+                if view.folded {
+                    " The two transposition ends of the shape are the same face; a path \
+                     leaving one re-enters at the other."
+                } else {
+                    ""
+                }
             )
         }
     }
@@ -113,11 +124,12 @@ pub fn panel(
                             .add(egui::Slider::new(&mut degrees, 0.0..=360.0).suffix("°"))
                             .changed()
                         {
+                            // egui clamps the shown value; only take it when moved.
+                            view.angles[index] = degrees.to_radians();
                             changed = true;
                         }
                         ui.label(format!("{hidden} into {drawn}"));
                     });
-                    view.angles[index] = degrees.to_radians();
                 }
                 if changed {
                     view.needs_reproject = true;

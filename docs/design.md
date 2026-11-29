@@ -47,7 +47,7 @@ is my assumption, not something the owner stated.
 
 | Voices | Raw | Folded |
 |---|---|---|
-| 2 | flat grid | Mobius strip, drawn in 3D |
+| 2 | flat grid | Mobius strip, drawn flat with its two joined ends marked (bending it into a loop would distort distances: the strip is wider than the loop is long) |
 | 3 | 3D grid | twisted triangular prism: augmented triads on the centre line, major and minor around it, the ends glued with a one-third turn |
 | 4 | 4D grid, rotated and projected to 3D | tetrahedron-shaped slice in 3D; the fourth dimension is transposition, scrubbed with a slider and shown as colour. Diminished sevenths at the centre |
 | 5, 6 | projected to 3D with rotation controls | slice projected to 3D, transposition on the slider |

@@ -3,8 +3,11 @@
 //! A chord is a point whose coordinates are its voices' pitches (MIDI
 //! numbers, 12 per octave). The folded space identifies octave shifts and
 //! voice order, so each chord appears once. All maps to drawing coordinates
-//! are orthonormal: a drawn distance is the Euclidean size of the voice
-//! movement, never rescaled per axis.
+//! are orthonormal and never rescaled per axis, so inside the folded shape a
+//! drawn distance is the Euclidean size of the voice movement. The shape's
+//! two transposition ends are the same face: a movement that crosses it
+//! leaves one end and re-enters at the other, so two chords drawn far apart
+//! across that join can be close (see `sample_path`).
 
 /// Orthonormal basis of voice space. Row 0 is the transposition direction
 /// (all voices moving together); rows 1.. span the chord-quality directions.
@@ -435,6 +438,20 @@ mod tests {
         // Projection to the screen keeps that length for 3 voices.
         let (pc, pcm) = (project(&c, &[]), project(&cm, &[]));
         assert!((dist(&pc, &pcm) - 1.0).abs() < EPS);
+    }
+
+    #[test]
+    fn chords_across_the_join_are_close_but_drawn_far_apart() {
+        // C major to C augmented is one semitone, but the augmented triad's
+        // pitches sum to 12, so it sits at the other end of the prism.
+        let (c, aug) = (f(&[60, 64, 67]), f(&[60, 64, 68]));
+        let vl = voice_leading(&c, &aug);
+        assert_eq!(vl.distance, 1.0);
+        let origin = folded_origin(3);
+        let drawn = dist(&coords(&fold(&c), &origin), &coords(&fold(&aug), &origin));
+        assert!(drawn > 6.0, "{drawn}");
+        // The path shows it honestly: it breaks at the join.
+        assert_eq!(sample_path(&c, &vl.moves, 24).len(), 2);
     }
 
     #[test]

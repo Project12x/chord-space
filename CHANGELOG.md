@@ -27,5 +27,16 @@ All notable changes to this project are documented here. The format follows
   Picking is done by hand (nearest point to the cursor on screen) because the
   scene has up to 20,000 points. A `--screenshot` flag saves one frame and
   exits so each view can be checked without clicking through it.
+- The panel no longer says distances in the folded view are simply "true".
+  An independent review found that this fails across the join: C major and
+  C augmented are one semitone apart but sit at opposite ends of the prism,
+  because the two transposition ends are the same face. The notes now say
+  so, the progression path already breaks there, and a test pins the case.
+- Review fixes: the selection marker follows its point during the fold
+  animation (both now use one eased value); a progression with unreadable
+  text is no longer reported as "doesn't fit N voices" after a voice-count
+  change; rotation angles given on the command line are wrapped so points
+  and path cannot be drawn at different rotations; chord players are capped
+  at six, because Bevy never removes them when there is no audio device.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

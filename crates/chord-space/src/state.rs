@@ -65,6 +65,12 @@ impl ViewState {
         self.needs_reframe = true;
     }
 
+    /// Eased blend used for every drawn position, so points, markers and
+    /// picking always agree.
+    pub fn eased_fold(&self) -> f32 {
+        self.fold_t * self.fold_t * (3.0 - 2.0 * self.fold_t)
+    }
+
     /// True once the fold animation has settled on one view.
     pub fn settled(&self) -> bool {
         self.fold_t <= 0.001 || self.fold_t >= 0.999

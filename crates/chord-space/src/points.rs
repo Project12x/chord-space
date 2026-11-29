@@ -125,8 +125,7 @@ pub fn place_points(
     points: Res<Points>,
     mut query: Query<(&ChordPoint, &mut Transform)>,
 ) {
-    // Smoothstep so the fold eases in and out.
-    let t = view.fold_t * view.fold_t * (3.0 - 2.0 * view.fold_t);
+    let t = view.eased_fold();
     for (point, mut transform) in &mut query {
         if let Some(data) = points.data.get(point.0) {
             let position = data.position(t);
@@ -143,8 +142,7 @@ pub fn restyle(
     palette: Res<Palette>,
     mut query: Query<(&ChordPoint, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
-    // Newly spawned points arrive a frame after the rebuild; keep the flag
-    // set until they exist.
+    // Safeguard: never clear the flag before the points exist.
     if !view.needs_restyle || (query.is_empty() && !points.data.is_empty()) {
         return;
     }
@@ -198,7 +196,7 @@ pub fn pick(
         if view.slice.is_some_and(|s| s != data.sum_class) {
             continue;
         }
-        let Ok(screen) = camera.world_to_viewport(camera_transform, data.position(view.fold_t))
+        let Ok(screen) = camera.world_to_viewport(camera_transform, data.position(view.eased_fold()))
         else {
             continue;
         };
