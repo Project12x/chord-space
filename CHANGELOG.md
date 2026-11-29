@@ -19,3 +19,13 @@ All notable changes to this project are documented here. The format follows
 - The 2-voice folded view is planned as a flat strip with its glued ends
   marked, not a bent Mobius loop: the strip is wider than the loop is long,
   so bending it would distort distances, which the design rules out.
+- `chord-space` program (Bevy 0.20): points for every chord with one colour
+  per chord type, animated raw/folded switch, orbit camera, click to hear and
+  name a chord, progression box with path, per-step voice movement and
+  playback, transposition slice and rotation sliders for 4 or more voices,
+  outline of the folded shape, and a note saying which directions are hidden.
+  Picking is done by hand (nearest point to the cursor on screen) because the
+  scene has up to 20,000 points. A `--screenshot` flag saves one frame and
+  exits so each view can be checked without clicking through it.
+- `Cargo.lock` is committed although the machine's global ignore lists it:
+  this is a program, and Bevy's API moves between versions.

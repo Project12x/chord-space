@@ -237,6 +237,65 @@ pub fn sample_path(from: &[f64], moves: &[f64], steps: usize) -> Vec<Vec<Vec<f64
     lines
 }
 
+/// Outline of the folded shape as line segments between coordinate vectors.
+///
+/// A slice across the shape at one transposition is a simplex whose corners
+/// are the chords with every voice on one note (some an octave up). The
+/// outline is that simplex at both ends of the transposition range plus the
+/// edges joining them: a strip for 2 voices, a triangular prism for 3, a
+/// tetrahedral prism for 4.
+pub fn folded_guide(n: usize) -> Vec<(Vec<f64>, Vec<f64>)> {
+    let origin = folded_origin(n);
+    let corner = |sum: f64, raised: usize| -> Vec<f64> {
+        let low = (sum - 12.0 * raised as f64) / n as f64;
+        let chord: Vec<f64> = (0..n)
+            .map(|i| if i >= n - raised { low + 12.0 } else { low })
+            .collect();
+        coords(&chord, &origin)
+    };
+    let mut segments = Vec::new();
+    for sum in [0.0, 12.0] {
+        for a in 0..n {
+            for b in a + 1..n {
+                segments.push((corner(sum, a), corner(sum, b)));
+            }
+        }
+    }
+    for a in 0..n {
+        segments.push((corner(0.0, a), corner(12.0, a)));
+    }
+    segments
+}
+
+/// A progression placed in voice space: the first chord as given, each later
+/// chord reached from the one before by its smallest voice leading.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Placed {
+    /// One voicing per chord; voice i is the same voice throughout.
+    pub voicings: Vec<Vec<f64>>,
+    /// Movement of each voice into chord i+1.
+    pub moves: Vec<Vec<f64>>,
+    /// Total semitones moved into chord i+1.
+    pub distances: Vec<f64>,
+}
+
+pub fn place_progression(chords: &[Vec<f64>]) -> Placed {
+    let mut placed = Placed::default();
+    for chord in chords {
+        match placed.voicings.last() {
+            None => placed.voicings.push(chord.clone()),
+            Some(previous) => {
+                let vl = voice_leading(previous, chord);
+                let next = previous.iter().zip(&vl.moves).map(|(p, m)| p + m).collect();
+                placed.voicings.push(next);
+                placed.moves.push(vl.moves);
+                placed.distances.push(vl.distance);
+            }
+        }
+    }
+    placed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +459,44 @@ mod tests {
         let lines = sample_path(&c, &[1.0, 1.0, 1.0], 24);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines.iter().map(Vec::len).sum::<usize>(), 25);
+    }
+
+    #[test]
+    fn guide_is_a_prism_that_contains_every_chord() {
+        assert_eq!(folded_guide(2).len(), 4);
+        assert_eq!(folded_guide(3).len(), 9);
+        assert_eq!(folded_guide(4).len(), 16);
+        // Prism uprights run the full transposition range and nothing else.
+        let upright = folded_guide(3).pop().unwrap();
+        assert!((upright.1[0] - upright.0[0] - 12.0 / 3f64.sqrt()).abs() < EPS);
+        assert!(dist(&upright.0[1..], &upright.1[1..]) < EPS);
+        // Every folded triad lies inside the triangle spanned by the corners.
+        let corners: Vec<Vec<f64>> = (0..3).map(|i| folded_guide(3)[6 + i].0.clone()).collect();
+        let side = |p: &[f64], a: &[f64], b: &[f64]| {
+            (b[1] - a[1]) * (p[2] - a[2]) - (b[2] - a[2]) * (p[1] - a[1])
+        };
+        let origin = folded_origin(3);
+        for t in tuples(3) {
+            let p = coords(&fold(&t), &origin);
+            let s: Vec<f64> = (0..3)
+                .map(|i| side(&p, &corners[i], &corners[(i + 1) % 3]))
+                .collect();
+            let inside = s.iter().all(|x| *x >= -1e-6) || s.iter().all(|x| *x <= 1e-6);
+            assert!(inside, "{t:?} outside the prism: {s:?}");
+        }
+    }
+
+    #[test]
+    fn progression_is_placed_by_smallest_movement() {
+        let placed = place_progression(&[
+            f(&[62, 65, 69, 72]),
+            f(&[67, 71, 74, 77]),
+            f(&[60, 64, 67, 71]),
+        ]);
+        assert_eq!(placed.distances, vec![3.0, 3.0]);
+        assert_eq!(placed.voicings[1], f(&[62, 65, 67, 71]));
+        assert_eq!(placed.voicings[2], f(&[60, 64, 67, 71]));
+        assert_eq!(place_progression(&[]), Placed::default());
     }
 
     #[test]

@@ -1,0 +1,12 @@
+[package]
+name = "chord-space"
+description = "Desktop viewer for chords as points in N-dimensional voice space"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chord-math = { path = "../chord-math" }
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "bevy_audio", "wav"] }
+bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts"] }
+bevy_panorbit_camera = { version = "0.36.0", features = ["bevy_egui"] }
