@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/chord-math"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+
+# Bevy is slow unoptimised. Dependencies are optimised and carry no debug
+# info, which also keeps target/ small (disk is tight on this machine).
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

@@ -1,0 +1,8 @@
+[package]
+name = "chord-math"
+description = "Voice-leading geometry: chords as points in N-dimensional voice space"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]

@@ -10,3 +10,12 @@ All notable changes to this project are documented here. The format follows
 - Design and implementation plan for the chord space viewer (`docs/`). Built as
   a native Rust and Bevy program, not a web page, on the owner's decision: a
   web page was a barrier and Bevy keeps compute shaders available.
+- `chord-math` library: folding a chord to its single position in the folded
+  space, orthonormal display coordinates, rotation of hidden directions,
+  smallest voice-leading between two chords, folded path sampling, chord
+  symbol parsing and chord naming. It has no dependencies so another front
+  end can reuse it. Tests were checked by breaking the fold and the voice
+  pairing on purpose and confirming failures.
+- The 2-voice folded view is planned as a flat strip with its glued ends
+  marked, not a bent Mobius loop: the strip is wider than the loop is long,
+  so bending it would distort distances, which the design rules out.
