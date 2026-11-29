@@ -75,22 +75,39 @@ just orbit the 3D shadow.
 +--------------------------------------------------+-----------------+
 ```
 
+## Stack (owner decision, 2026-11-29)
+
+The owner chose a native desktop program over a web page ("it doesnt have to
+be a webpage ... i feel like it would be a barrier") and asked for WebGPU-class
+graphics "so that we at least get compute shaders if needed", then picked Bevy.
+
+- Rust, Bevy 0.20 (wgpu: Vulkan or DX12 on this machine). Compute shaders are
+  available in WGSL; this version does not need one.
+- Verified on crates.io 2026-11-29: bevy 0.20.1 (MIT OR Apache-2.0),
+  bevy_egui 0.43.1 (MIT, needs bevy 0.20), bevy_panorbit_camera 0.36.0
+  (MIT OR Apache-2.0, needs bevy 0.20 and bevy_egui 0.43). rustc 1.99.1.
+- Rejected: three.js in a browser (the first plan; a web page is not wanted),
+  three.js WebGPU in a desktop shell (still web code), raw WebGPU or
+  JUCE + ghostsun (camera, picking and lines by hand for the same picture).
+
 ## My calls (not owner decisions; say if any is wrong)
 
-- One self-contained web page, three.js for the 3D view, the browser's own
-  audio for sound. No install, no server.
+- The maths is a separate small Rust library with no dependencies, so it can
+  be reused by another front end.
+- Side panel drawn with egui; orbit camera from bevy_panorbit_camera; sound
+  through Bevy's own audio.
 - Points shown are the chords of the 12-note scale; common chord types are
   coloured and labelled, the rest are small and dim.
-- Raw view covers a limited pitch range (about two octaves; less for 5 and 6
+- Raw view covers a limited pitch range (two octaves; one octave for 5 and 6
   voices) so the point count stays drawable.
 - Look: dark neutral background with one distinct colour per chord type. My
   own pick, not a set direction.
-- Lives in `D:/Code/chord-space`, public on GitHub (owner choice, 2026-11-29).
+- MIDI keyboard input stays out of this version.
 
 ## Left to the builder
 
 Exact projection maths for 5 and 6 voices, point budgets, synth voice, chord
-name parsing coverage.
+name parsing coverage, how points are drawn.
 
 ## Checks
 
