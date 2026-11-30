@@ -1,6 +1,14 @@
 # Roughness landscape: design
 
-Date: 2026-11-29. Status: approved by the owner 2026-11-29; not built.
+Date: 2026-11-29. Status: approved by the owner 2026-11-29; stage 1 built the same day.
+
+Changed while building (my calls): the 4-voice Level is the share of grid
+points drawn, smoothest first, not a roughness threshold, because the
+field's range is dominated by the peak where the voices crowd together;
+wells are solid pink dots, the 60 smoothest; the scale strip is a window at
+the bottom left. Found while building: a probe voice landing exactly on a
+stacked note does not beat against it, so the stacked chords' own notes are
+always dips of the scale strip.
 
 ## Intent
 

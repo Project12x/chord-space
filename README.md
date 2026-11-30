@@ -40,20 +40,58 @@ directions, so distances in the drawn directions are true voice movement.
 Raw view shows every ordering of voices for 2 and 3 voices and only
 low-to-high voicings for 4 to 6 (every ordering would be too many points).
 
+## Roughness mode
+
+![Three-voice roughness surface with wells marked in pink and the scale strip below](media/rough-n3.png)
+
+**Mode: Roughness** in the panel (or `--mode roughness`) shows a different
+picture of the same space: how rough each chord sounds for a chosen timbre.
+
+- **What is measured.** Two tones close in pitch beat against each other.
+  Summing that over every pair of overtones gives one roughness number for
+  any set of notes (Sethares' fit to the Plomp-Levelt curve, constants from
+  his published `dissmeasure.m`; implemented afresh, no code copied).
+- **The region.** One voice is held at middle C. The other voices range over
+  the octave above it, low to high. 2 voices give a curve, 3 a surface, 4 a
+  block drawn as dots: **Level** is the share of points drawn, smoothest
+  first. 5 and 6 voices are not shown in this mode.
+- **Wells** (pink) are the local minima: where the overtones line up.
+  Click one to hear it with the chosen timbre and to read each interval,
+  its nearest simple ratio and the offset in cents. The coloured dots are
+  the piano chords, which mostly sit beside the wells, not in them.
+- **Timbre** changes the wells: harmonic, odd overtones only, or a
+  stretched octave, with the number of overtones and their roll-off.
+- **Scale strip** (bottom left): the chords in the box sound together, and
+  the curve is the roughness one more voice would feel across the octave.
+  Marked dips are the scale; "depth cut" sets how deep a dip must be.
+
+What it does not claim: roughness is not a ranking of chords. It favours
+wide spacing, so the major triad is a well but not the deepest. And in the
+scale strip a voice landing exactly on a note already sounding does not beat
+against it, so the chords' own notes are always dips.
+
+Extra flags for screenshots: `--mode roughness`, `--timbre
+harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`.
+
 ## Layout
 
 - `crates/chord-math`: the geometry and chord parsing, no dependencies.
   `cargo test -p chord-math` runs its tests.
 - `crates/chord-space`: the Bevy program.
 - `docs/design.md`, `docs/plan.md`: what was decided and why.
+  `docs/roughness-design.md`, `docs/roughness-plan.md`: the same for
+  Roughness mode.
 - `media/`: screenshots taken while checking the build. They were made with
   `chord-space --screenshot <path>` plus `--voices`, `--view raw|folded`,
   `--progression`, `--angles`, `--colour transposition`. Gallery intake is
-  pending: this project has no gallery configured yet.
+  pending: this project has no gallery configured yet. That includes the
+  Roughness pictures added 2026-11-29: `rough-n2.png`, `rough-n3.png`,
+  `rough-n4.png` (level 0.04) and `rough-stretched.png` (stretched timbre).
 
 ## Not in this version
 
-MIDI keyboard input, tunings other than 12 equal steps, saving progressions,
-compute shaders (available through Bevy when a use for them appears).
+MIDI keyboard input, saving progressions, the folded view and 5 or 6 voices
+in Roughness mode, and a smooth shader-drawn volume for the 4-voice field
+(planned as the next stage; today it is a cloud of dots).
 
 No licence has been chosen yet.

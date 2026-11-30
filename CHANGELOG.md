@@ -77,5 +77,7 @@ All notable changes to this project are documented here. The format follows
   chords does not beat against it, so the chords' own notes are always
   dips. With piano-tuned chords the strip mostly hands back their notes;
   the dips between them are what the timbre adds.
+- README section for Roughness mode, including what it does not claim, and
+  four screenshots in `media/` (gallery intake still pending).
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
