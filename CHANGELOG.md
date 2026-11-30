@@ -171,5 +171,33 @@ All notable changes to this project are documented here. The format follows
   that reason alone. The design had also misquoted Exp 5's junction rule
   (exactly three notes, not three or more). The corrections are listed at
   the top of the design.
+- Scales can be saved, compared and counted (`chord-math::scale`, the
+  viewer's strip window, and `chord-score dips --scl`, `dips --growing`,
+  `compare`). "Save scale" writes the marked dips as a Scala `.scl` file in
+  `scales/`, with comments recording the chords, measure and timbre, and
+  never over an existing file. The closest named scales are listed from a
+  built-in list worked out from ratios and equal divisions, or from any
+  folder of `.scl` files (`--scales`). The Scala archive itself is not
+  included: its pages state no licence or redistribution terms. The format
+  rules were read from the format's own page on 2026-11-30. The file ends
+  at 1200 cents whatever the timbre, because that is as far as the strip
+  looks.
+- The dip count as chords are stacked, with its expectation fixed
+  beforehand in `docs/scale-export-design.md`: the owner's statement that
+  more resonating connections leave fewer options predicted the count
+  would fall. It did not; it rises or holds in every case tried
+  (`outputs/dip-count/table.md`). Most of the rise is by construction: a
+  note already sounding is always a dip, and with roughness alone nearly
+  every marked dip is one, so that found scale is the chords' own notes.
+  The viewer and `compare` now say how many found notes were already
+  sounding, since a match made of them says only what the chords spell.
+  Seen afterwards and not a tested claim: dips away from sounding notes
+  fall as chords from one key are stacked and do not for distant keys.
+- Review fixes for the above: a match now gives where the named scale's
+  own first note sits (the first version printed the wrong note); the two
+  ends of the octave count as one note; a found scale that does not repeat
+  at the octave is refused instead of folded; a list of dips no longer has
+  an unfound first note counted as found; `.scl` files are read through a
+  size cap and one unlistable folder entry no longer stops the rest.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

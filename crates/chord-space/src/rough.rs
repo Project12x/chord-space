@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use chord_math::harmonicity::{Harmonicity, mix_curves, mixed_wells};
 use chord_math::roughness::{self, Dip, Field, Timbre, Well, mixed_cost};
+use chord_math::scale::{self, Match, Stage};
 use chord_math::theory;
 
 use crate::audio::{Play, PlayQueue};
@@ -38,6 +39,10 @@ const PICK_SECONDS: f32 = 1.8;
 const SCALE_STEP_SECONDS: f32 = 0.4;
 /// Points along the probe curve.
 const PROBE_STEPS: usize = 2400;
+/// Most chords the dip count is taken over.
+pub const MAX_STAGES: usize = 8;
+/// How close, in cents, a found note must be to a named scale's note.
+pub const MATCH_CENTS: f64 = 15.0;
 
 /// The scale strip: the chords typed in the box sounding together, and the
 /// roughness one more voice would feel against them across an octave.
@@ -48,6 +53,12 @@ pub struct Strip {
     pub curve: Vec<(f64, f64)>,
     pub dips: Vec<Dip>,
     pub errors: Vec<String>,
+    /// The dip counts after the first chord, the first two, and so on.
+    pub stages: Vec<Stage>,
+    /// The depth cut the stages were counted with.
+    pub stages_cut: f32,
+    /// How many chords were typed; the count covers the first few only.
+    pub chords: usize,
 }
 
 /// The scale being played, one note at a time.
@@ -117,6 +128,10 @@ pub struct RoughState {
     /// Where the blend slider sits. It becomes `blend` when it is let go,
     /// so nothing is recomputed on every frame of a drag.
     pub blend_slider: f32,
+    /// The depth cut the dip counts use: `cut` once the slider is let go.
+    pub cut_applied: f32,
+    /// What the last "Save scale" did, shown under the strip.
+    pub saved: Option<String>,
     /// The field on show: the mix of the two below.
     pub field: Option<Field>,
     rough_field: Option<Field>,
@@ -168,6 +183,8 @@ impl RoughState {
             cut: 0.15,
             blend: blend.filter(|b| b.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
             blend_slider: blend.filter(|b| b.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
+            cut_applied: 0.15,
+            saved: None,
             field: None,
             rough_field: None,
             harm_field: None,
@@ -227,7 +244,26 @@ impl RoughState {
             };
             let curve = mix_curves(&rough, &harmonic, self.blend);
             let dips = roughness::dips(&curve);
-            Strip { notes, curve, dips, errors: Vec::new() }
+            let stacks: Vec<Vec<f64>> = (1..=parsed.chords.len().min(MAX_STAGES))
+                .map(|k| roughness::stack(&parsed.chords[..k]))
+                .collect();
+            let stages = scale::growing(
+                &timbre,
+                self.harmonicity.as_ref(),
+                &stacks,
+                self.blend,
+                self.cut_applied as f64,
+                PROBE_STEPS,
+            );
+            Strip {
+                notes,
+                curve,
+                dips,
+                errors: Vec::new(),
+                stages,
+                stages_cut: self.cut_applied,
+                chords: parsed.chords.len(),
+            }
         } else {
             Strip { errors: parsed.errors, ..Strip::default() }
         };
@@ -237,13 +273,41 @@ impl RoughState {
     /// The dips that count as scale notes: at least `cut` times as deep as
     /// the deepest one.
     pub fn marked_dips(&self) -> Vec<Dip> {
-        let deepest = self.strip.dips.iter().map(|d| d.depth).fold(0.0, f64::max);
-        self.strip
-            .dips
-            .iter()
-            .copied()
-            .filter(|d| d.depth >= self.cut as f64 * deepest && d.depth > 0.0)
-            .collect()
+        scale::marked(&self.strip.dips, self.cut as f64)
+    }
+
+    /// The named scales closest to the marked dips, best first.
+    pub fn matches(&self) -> Vec<Match> {
+        let cents: Vec<f64> = self.marked_dips().iter().map(|d| d.semis * 100.0).collect();
+        if cents.is_empty() {
+            return Vec::new();
+        }
+        scale::rank(&cents, false, &scale::builtin(), MATCH_CENTS, 3)
+    }
+
+    /// How many of the marked dips sit on notes already sounding, of how
+    /// many, with the two ends of the octave as one note.
+    pub fn marked_on_notes(&self) -> (usize, usize) {
+        let marked = scale::one_octave(&self.marked_dips());
+        (marked.iter().filter(|d| scale::on_a_note(d, &self.strip.notes)).count(), marked.len())
+    }
+
+    /// Write the marked dips as a Scala file in `scales/`, and say where.
+    pub fn save_scale(&mut self) {
+        let marked = self.marked_dips();
+        // The settings the strip was made with, not ones changed since.
+        let Some((text, timbre, blend)) = self.strip_for.clone() else { return };
+        if marked.is_empty() {
+            self.saved = Some("Nothing to save: no dips are marked.".into());
+            return;
+        }
+        let source = text.trim().to_string();
+        let file = scale::scl_text(&timbre, &source, &marked, blend, self.cut as f64);
+        let stem = format!("{source}-blend{blend:.2}").replace('.', "p");
+        self.saved = Some(match scale::save_new(std::path::Path::new("scales"), &stem, &file) {
+            Ok(path) => format!("Saved {}", path.display()),
+            Err(e) => format!("Could not save: {e}"),
+        });
     }
 
     /// Start playing the marked dips in rising order.
@@ -720,7 +784,9 @@ pub fn sync_strip(view: Res<ViewState>, mut rough: ResMut<RoughState>) {
         .as_ref()
         .is_some_and(|(text, timbre, blend)| {
             *text == view.progression_text && *timbre == current && *blend == rough.blend
-        });
+        })
+        // The dip counts depend on the depth cut; it is taken up when let go.
+        && (rough.strip.stages.is_empty() || rough.strip.stages_cut == rough.cut_applied);
     if !fresh {
         rough.restrip(&view.progression_text);
     }

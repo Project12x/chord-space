@@ -101,6 +101,10 @@ cargo build -p chord-score --release
 echo {"pitches":[0,4,7]} | target/release/chord-score score
 target/release/chord-score wells --voices 3 --blend 0.5
 target/release/chord-score dips --notes 7,11,14
+target/release/chord-score dips --chords "C F G" --scl cfg.scl
+target/release/chord-score dips --chords "C F G" --growing
+target/release/chord-score compare --chords "C F G" --blend 0.5
+target/release/chord-score compare --scl cfg.scl --scales path/to/scl
 target/release/chord-score help
 ```
 
@@ -109,6 +113,37 @@ target/release/chord-score help
 says what 0 means (middle C if absent), and an optional `id` that is written
 back. The first output line states the timbre and settings; then there is
 one line per input line, with an `error` field for a line that is wrong.
+
+### Saving and comparing the scale
+
+The strip window's **Save scale** button, and `dips --scl`, write the
+marked dips as a Scala `.scl` file (cents above middle C, ending at the
+octave), with comments recording what produced it. The viewer saves into
+`scales/` in the folder it is run from and never overwrites.
+
+Under the strip, and from `compare`, the closest named scales are listed:
+how many found notes fit within 15 cents, how many of the named scale's
+notes were found, and the average miss. Octaves are set aside and every
+note of a named scale is tried as the start, so a scale and its modes are
+one entry. The built-in list is small and worked out from ratios and equal
+divisions; `--scales <folder>` adds any `.scl` files, such as the Scala
+archive, which is not included here because its pages state no licence.
+
+Read a match with care: a note already sounding is always a dip, so a
+found scale made of the chords' own notes matches whatever those notes
+spell. C F G stacked spell C major. The listing says how many found notes
+were already sounding.
+
+### Dips as chords are stacked
+
+The strip also counts its dips after the first chord, the first two, and
+so on (`dips --growing`, `tools/dip_count.py`, results in
+`outputs/dip-count/table.md`). The expectation, fixed beforehand, was that
+the count would fall as more notes sound. It rises or holds, mostly
+because each sounding note adds a dip by construction. Dips away from
+sounding notes do fall when the chords come from one key, and not when
+they come from distant keys; that was noticed afterwards and is not a
+tested claim.
 
 ### What it has been used for
 
@@ -137,7 +172,9 @@ are partial and inconclusive.
 - `tools/`: analysis scripts that call the scorer. `outputs/`: their results.
 - `docs/design.md`, `docs/plan.md`: what was decided and why.
   `docs/roughness-design.md`, `docs/roughness-plan.md`: the same for
-  Roughness mode.
+  Roughness mode. `docs/harmonicity-design.md`, `docs/scorer-design.md`,
+  `docs/scale-export-design.md`: the later additions, each with what was
+  corrected after review.
 - `media/`: screenshots taken while checking the build. They were made with
   `chord-space --screenshot <path>` plus `--voices`, `--view raw|folded`,
   `--progression`, `--angles`, `--colour transposition`. Gallery intake is
@@ -147,7 +184,9 @@ are partial and inconclusive.
   `rough-named-n3.png` and `rough-named-n4.png` (named chords listed),
   `blend-n3-half.png`, `blend-n3-harmonicity.png` and `blend-n4-half.png`
   (the Measure slider at 0.5, 1 and 0.5). Also pending:
-  `outputs/exp5-harmonicity/figure.png` (2026-11-30).
+  `outputs/exp5-harmonicity/figure.png`, `scale-strip-cfg-rough.png` and
+  `scale-strip-cfg-half.png` (the strip window with its new lines, blend 0
+  and 0.5; all 2026-11-30).
 
 ## Not in this version
 

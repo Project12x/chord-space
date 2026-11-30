@@ -6,5 +6,6 @@
 
 pub mod harmonicity;
 pub mod roughness;
+pub mod scale;
 pub mod space;
 pub mod theory;

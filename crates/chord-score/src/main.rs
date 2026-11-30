@@ -5,7 +5,12 @@ use std::io::{BufReader, BufWriter, Write};
 use std::process::ExitCode;
 
 use chord_math::harmonicity;
-use chord_score::{Scorer, dips, timbre, wells};
+use std::path::{Path, PathBuf};
+
+use chord_math::scale;
+use chord_score::{
+    Scorer, chord_stages, compare, dips, growing, marked_dips, scl_text, timbre, wells,
+};
 
 const HELP: &str = "\
 chord-score: roughness and harmonicity of tone sets, as JSON
@@ -14,6 +19,7 @@ chord-score: roughness and harmonicity of tone sets, as JSON
                                (standard input when FILE is absent)
   chord-score wells            the wells of a field, lowest first
   chord-score dips             the dips of the scale strip
+  chord-score compare          the named scales closest to a found scale
 
 Input lines for `score`:
   {\"id\": anything, \"pitches\": [0, 4, 7], \"unit\": \"semitones\", \"ref_hz\": 261.63}
@@ -31,7 +37,16 @@ Timbre, for every command:
 
 score:   --positions <12-4800>   template positions round the circle (1200)
 wells:   --voices <2-4> (3)  --blend <0-1> (0)  --step <semitones>  --limit <n> (20)
-dips:    --notes a,b,c  semitones above middle C  --blend <0-1> (0)  --steps <n> (2400)
+dips:    --notes a,b,c  semitones above middle C, or --chords \"C F G\"
+         --blend <0-1> (0)  --steps <n> (2400)  --cut <0-1> (0.15)
+         --scl FILE   also write the marked dips as a Scala file (never
+                      over an existing file)
+         --growing    with --chords: count the dips after the first chord,
+                      the first two, and so on
+compare: the found scale from --chords or --notes (with --blend, --cut), or
+         --scl FILE to read one
+         --scales FOLDER  also compare with every .scl file in a folder
+         --tolerance <cents> (15)  --top <n> (8)
 ";
 
 struct Args {
@@ -49,6 +64,13 @@ struct Args {
     limit: usize,
     notes: Vec<f64>,
     steps: usize,
+    chords: Option<String>,
+    cut: f64,
+    scl: Option<PathBuf>,
+    growing: bool,
+    scales: Option<PathBuf>,
+    tolerance: f64,
+    top: usize,
 }
 
 fn list(text: &str, flag: &str) -> Result<Vec<f64>, String> {
@@ -74,6 +96,13 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         limit: 20,
         notes: Vec::new(),
         steps: 2400,
+        chords: None,
+        cut: 0.15,
+        scl: None,
+        growing: false,
+        scales: None,
+        tolerance: 15.0,
+        top: 8,
     };
     while let Some(flag) = raw.next() {
         if !flag.starts_with("--") {
@@ -81,6 +110,10 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
                 return Err(format!("unexpected {flag:?}"));
             }
             args.file = Some(flag);
+            continue;
+        }
+        if flag == "--growing" {
+            args.growing = true;
             continue;
         }
         let value = raw.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -99,6 +132,12 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             "--limit" => args.limit = count(&value)?,
             "--notes" => args.notes = list(&value, "--notes")?,
             "--steps" => args.steps = count(&value)?,
+            "--chords" => args.chords = Some(value),
+            "--cut" => args.cut = number(&value)?,
+            "--scl" => args.scl = Some(PathBuf::from(value)),
+            "--scales" => args.scales = Some(PathBuf::from(value)),
+            "--tolerance" => args.tolerance = number(&value)?,
+            "--top" => args.top = count(&value)?,
             other => return Err(format!("unknown flag {other}")),
         }
     }
@@ -139,11 +178,63 @@ fn run() -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "dips" => {
-            writeln!(out, "{}", dips(&t, &args.notes, args.blend, args.steps)?).map_err(io)?;
+            let (stages, source) = strip_notes(&args)?;
+            let notes = stages.last().ok_or("no notes")?;
+            if args.growing {
+                if args.chords.is_none() {
+                    return Err("--growing needs --chords".into());
+                }
+                writeln!(out, "{}", growing(&t, &stages, args.blend, args.cut, args.steps)?).map_err(io)?;
+            } else {
+                writeln!(out, "{}", dips(&t, notes, args.blend, args.steps)?).map_err(io)?;
+            }
+            if let Some(path) = &args.scl {
+                let marked = marked_dips(&t, notes, args.blend, args.cut, args.steps)?;
+                let text = scl_text(&t, &source, &marked, args.blend, args.cut);
+                // Never over an existing file.
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                file.write_all(text.as_bytes()).map_err(io)?;
+                eprintln!("chord-score: wrote {}", path.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "compare" => {
+            let folder = args.scales.as_deref();
+            let result = match &args.scl {
+                // A file's first note is a note of the scale without being listed.
+                Some(path) => compare(&read_scl(path)?, true, None, folder, args.tolerance, args.top)?,
+                None => {
+                    let (stages, _) = strip_notes(&args)?;
+                    let notes = stages.last().ok_or("no notes")?;
+                    let marked = marked_dips(&t, notes, args.blend, args.cut, args.steps)?;
+                    let found: Vec<f64> = marked.iter().map(|d| d.semis * 100.0).collect();
+                    compare(&found, false, Some(notes), folder, args.tolerance, args.top)?
+                }
+            };
+            writeln!(out, "{result}").map_err(io)?;
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!("unknown command {other:?}; try chord-score help")),
     }
+}
+
+/// The notes of the strip from `--chords` (one stage per chord) or
+/// `--notes` (one stage), and a label for them.
+fn strip_notes(args: &Args) -> Result<(Vec<Vec<f64>>, String), String> {
+    match &args.chords {
+        Some(_) if !args.notes.is_empty() => Err("give --chords or --notes, not both".into()),
+        Some(text) => Ok((chord_stages(text)?, text.trim().to_string())),
+        None => Ok((vec![args.notes.clone()], format!("{:?} semitones above middle C", args.notes))),
+    }
+}
+
+/// The pitches of a Scala file, in cents.
+fn read_scl(path: &Path) -> Result<Vec<f64>, String> {
+    Ok(scale::read_scl(path).map_err(|e| format!("{}: {e}", path.display()))?.1)
 }
 
 fn main() -> ExitCode {

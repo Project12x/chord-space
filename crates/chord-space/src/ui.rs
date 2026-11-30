@@ -552,7 +552,15 @@ fn scale_strip(
                 rough.start_scale(queue);
             }
         }
-        ui.add(egui::Slider::new(&mut rough.cut, 0.0..=1.0).text("depth cut"));
+        let cut = ui.add(egui::Slider::new(&mut rough.cut, 0.0..=1.0).text("depth cut"));
+        // Counting the dips at every stage is not instant, so it follows
+        // the slider when it is let go.
+        if cut.drag_stopped() || (cut.changed() && !cut.dragged()) {
+            rough.cut_applied = rough.cut;
+        }
+        if ui.button("Save scale").on_hover_text("Write the marked dips as a Scala .scl file in scales/").clicked() {
+            rough.save_scale();
+        }
     });
     for error in &rough.strip.errors {
         ui.colored_label(egui::Color32::from_rgb(240, 120, 90), error);
@@ -655,6 +663,73 @@ fn scale_strip(
         .small()
         .weak(),
     );
+
+    let matches = rough.matches();
+    if !matches.is_empty() {
+        let list: Vec<String> = matches
+            .iter()
+            .map(|m| {
+                format!(
+                    "{} ({} of {} found notes fit, {} of its {} notes found, miss {:.0} c, its first note at {})",
+                    m.name,
+                    m.found_matched,
+                    m.found_total,
+                    m.named_matched,
+                    m.named_total,
+                    m.mean_miss,
+                    dip_label(m.tonic_cents / 100.0),
+                )
+            })
+            .collect();
+        ui.label(
+            egui::RichText::new(format!(
+                "Closest named scales, within {:.0} cents, octaves aside: {}. A scale and its modes \
+are one entry. {} of the {} found notes are the chords' own notes, which are always dips, so a match made of them \
+says only what the chords spell.",
+                crate::rough::MATCH_CENTS,
+                list.join("; "),
+                rough.marked_on_notes().0,
+                rough.marked_on_notes().1,
+            ))
+            .small(),
+        );
+    }
+    if rough.strip.stages.len() > 1 {
+        let list: Vec<String> = rough
+            .strip
+            .stages
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                format!(
+                    "{} chord{}, {} notes: {} marked ({} on notes), {} at fixed depth ({} on notes)",
+                    i + 1,
+                    if i == 0 { "" } else { "s" },
+                    s.notes,
+                    s.relative,
+                    s.relative_on_notes,
+                    s.fixed,
+                    s.fixed_on_notes,
+                )
+            })
+            .collect();
+        ui.label(
+            egui::RichText::new(format!(
+                "Dips as chords stack (cut {:.2}{}). {}. Fixed depth: at least the cut of the first chord's deepest dip, all stages on the first chord's scaling. The two ends of the octave count once.",
+                rough.strip.stages_cut,
+                if rough.strip.chords > crate::rough::MAX_STAGES {
+                    format!(", first {} chords only", crate::rough::MAX_STAGES)
+                } else {
+                    String::new()
+                },
+                list.join(" | ")
+            ))
+            .small(),
+        );
+    }
+    if let Some(saved) = &rough.saved {
+        ui.label(egui::RichText::new(saved).small());
+    }
 }
 
 /// Nearest piano note to a pitch, with the offset in cents when it is off.
