@@ -65,9 +65,12 @@ picture of the same space: how rough each chord sounds for a chosen timbre.
   the logic of their MIT-licensed R packages `har18` and `hrep`, copyright
   2018 Peter M. C. Harrison, and checked against their published values).
   Harmonicity scores the chord as a whole and ignores register; roughness
-  is a sum over pairs of voices and depends on register. The slider's two
-  ends are those published measures. The mix between them is this
-  program's own: each measure is rescaled to its own range before adding,
+  is a sum over pairs of voices and depends on register. It also scores a
+  chord and its mirror image alike, so a major triad and a minor triad get
+  the same number. The slider's harmonicity end is their method applied to
+  the timbre chosen here, not their published spectrum (12 overtones
+  weighted 1/i^0.75, with which this code reproduces their values). The
+  mix between the two ends is this program's own: each measure is rescaled to its own range before adding,
   and a different rescaling would move the mixed wells.
 - **Named chords** (white rings, listed in the panel): a few chords known
   by ratio, such as 4:5:6 and 4:5:6:7, and piano chords for comparison,

@@ -288,14 +288,17 @@ fn rough_controls(
         for (label, blend) in [("roughness", 0.0), ("mix", 0.5), ("harmonicity", 1.0)] {
             if ui.selectable_label(rough.blend == blend, label).clicked() && rough.blend != blend {
                 rough.blend = blend;
+                rough.blend_slider = blend;
                 rough.remix = true;
             }
         }
     });
-    // Mixing again is quick but finding the wells is not, so a drag applies
-    // when it is let go.
-    let response = ui.add(egui::Slider::new(&mut rough.blend, 0.0..=1.0).text("blend"));
-    if response.drag_stopped() || (response.changed() && !response.dragged()) {
+    // Mixing again is quick but finding the wells is not, so the slider
+    // moves freely and its value is taken up when it is let go.
+    let response = ui.add(egui::Slider::new(&mut rough.blend_slider, 0.0..=1.0).text("blend"));
+    let let_go = response.drag_stopped() || (response.changed() && !response.dragged());
+    if let_go && rough.blend != rough.blend_slider {
+        rough.blend = rough.blend_slider;
         rough.remix = true;
     }
 
@@ -430,8 +433,9 @@ fn rough_controls(
         egui::RichText::new(
             "Roughness is the beating between overtones (Sethares' formula); it favours wide \
              spacing. Harmonicity is how strongly the overtones point at one fundamental \
-             (Harrison and Pearce's model); it ignores register. Both are models of hearing, \
-             not rankings of chords. The mix between them is this program's own: each is \
+             (Harrison and Pearce's method, applied to the timbre chosen here); it ignores \
+             register and scores a chord and its mirror image alike, so major equals minor. \
+             Both are models of hearing, not rankings of chords. The mix between them is this program's own: each is \
              rescaled to its own range first, and another rescaling would move the wells. One \
              voice is held at middle C; the axes are the other voices, in semitones above it.",
         )

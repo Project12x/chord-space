@@ -114,6 +114,9 @@ pub struct RoughState {
     /// The measure: 0 is roughness alone, 1 harmonicity alone, between is
     /// this program's own mix of the two.
     pub blend: f32,
+    /// Where the blend slider sits. It becomes `blend` when it is let go,
+    /// so nothing is recomputed on every frame of a drag.
+    pub blend_slider: f32,
     /// The field on show: the mix of the two below.
     pub field: Option<Field>,
     rough_field: Option<Field>,
@@ -164,6 +167,7 @@ impl RoughState {
             hide_doublings: true,
             cut: 0.15,
             blend: blend.filter(|b| b.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
+            blend_slider: blend.filter(|b| b.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
             field: None,
             rough_field: None,
             harm_field: None,
@@ -213,7 +217,11 @@ impl RoughState {
             // Harmonicity scores the extra voice together with the whole
             // stack; it is skipped while the measure is roughness alone.
             let harmonic = if self.blend > 0.0 {
-                Harmonicity::new(&timbre).probe(&notes, PROBE_STEPS)
+                // Reuse the model built for the field when there is one.
+                match &self.harmonicity {
+                    Some(model) => model.probe(&notes, PROBE_STEPS),
+                    None => Harmonicity::new(&timbre).probe(&notes, PROBE_STEPS),
+                }
             } else {
                 Vec::new()
             };
@@ -640,15 +648,22 @@ pub fn rebuild(
     let (Some(rough_field), Some(harm_field), Some(model)) =
         (rough.rough_field.take(), rough.harm_field.take(), rough.harmonicity.take())
     else {
+        // Cannot happen (the three are set and cleared together); if it
+        // ever did, start over instead of leaving an empty scene.
+        rough.dirty = true;
         return;
     };
     let blend = rough.blend;
     let field = Field::mix(&rough_field, &harm_field, blend);
     let shares = |semis: &[f64]| shares_of(&timbre, &rough_field, &harm_field, &model, semis);
-    // The mixed cost between grid points, on the same footing as the grid.
+    // The mixed cost between grid points, on the same footing as the grid
+    // but with unclamped shares: a clamped share is flat below the lowest
+    // grid value, and a well there would never be slid off the grid.
     let cost = |semis: &[f64]| {
-        let (r, h) = shares(semis);
-        mixed_cost(r, h, blend) as f64
+        let all: Vec<f64> = std::iter::once(0.0).chain(semis.iter().copied()).collect();
+        let r = rough_field.share(roughness::chord(&timbre, &all));
+        let h = harm_field.share(model.field_value(semis));
+        (1.0 - blend as f64) * r + blend as f64 * (1.0 - h)
     };
     rough.chords = chord_dots(&field);
     for dot in &mut rough.chords {

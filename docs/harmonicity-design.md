@@ -64,7 +64,9 @@ makes a landscape.
 
 - One control, **Measure**, a slider from roughness (0) to harmonicity (1)
   with buttons for the two ends and the middle. The ends are the two
-  published measures exactly. Everything in Roughness mode follows it: the
+  measures alone: Sethares' roughness formula, and Harrison and Pearce's
+  harmonicity method applied to the chosen timbre (their published spectrum
+  is used only for the check values). Everything in Roughness mode follows it: the
   curve, surface and cloud, the wells, the named-chord rings, and the scale
   strip.
 - The named-chord list and the selection read-out show both numbers

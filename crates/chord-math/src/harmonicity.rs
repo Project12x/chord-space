@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(plain.len(), from_mix.len());
         for well in &plain {
             assert!(
-                from_mix.iter().any(|w| (w.semis[0] - well.semis[0]).abs() < 0.02),
+                from_mix.iter().any(|w| (w.semis[0] - well.semis[0]).abs() < 0.002),
                 "roughness well at {} missing from the mix",
                 well.semis[0]
             );

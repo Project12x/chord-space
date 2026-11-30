@@ -183,6 +183,16 @@ impl Field {
         if range <= f32::EPSILON { 0.0 } else { ((value as f32 - self.min) / range).clamp(0.0, 1.0) }
     }
 
+    /// The same share without the clamp: below 0 for a value under the
+    /// lowest grid point, above 1 for one over the highest. Used when
+    /// sliding a well between grid points, where the true minimum can be
+    /// lower than any grid value; a clamped share would be flat there and
+    /// the well would never leave the grid.
+    pub fn share(&self, value: f64) -> f64 {
+        let range = (self.max - self.min) as f64;
+        if range <= f32::EPSILON as f64 { 0.0 } else { (value - self.min as f64) / range }
+    }
+
     /// Mix a field where low is good (roughness) with one where high is good
     /// (harmonicity) into one cost between 0 and 1. Each is first rescaled
     /// to its own range, which is a choice: another rescaling would move the
@@ -673,6 +683,22 @@ mod tests {
         }
         // The five-note chords reach past the octave, so nothing has 5 voices.
         assert!(named_chords(5).is_empty());
+    }
+
+    #[test]
+    fn a_well_below_every_grid_value_is_still_refined() {
+        // One valley whose floor, at 3.37, lies between grid points.
+        let valley = |x: f64| (x - 3.37) * (x - 3.37);
+        let grid = Field::from_fn(2, 0.25, |at| valley(at[0] as f64 * 0.25));
+        assert!(grid.share(valley(3.37)) < 0.0);
+        assert_eq!(grid.normalised(valley(3.37)), 0.0);
+        assert!(grid.share(grid.max as f64 + 1.0) > 1.0);
+        let found = wells_with(&grid, usize::MAX, |s| grid.share(valley(s[0])));
+        let lowest = &found[0];
+        assert!((lowest.semis[0] - 3.37).abs() < 1e-3, "lowest well at {}", lowest.semis[0]);
+        // With the clamped share the same well cannot leave its grid point.
+        let stuck = wells_with(&grid, usize::MAX, |s| grid.normalised(valley(s[0])) as f64);
+        assert!((stuck[0].semis[0] - 3.37).abs() > 0.05);
     }
 
     #[test]
