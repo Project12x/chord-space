@@ -94,5 +94,10 @@ All notable changes to this project are documented here. The format follows
   minor triads and the harmonic seventh sit in wells; the piano major and
   minor triads are 0.16 and 0.18 semitones of movement from one, the piano
   augmented triad 0.41 and the diminished seventh 0.46.
+- Design for a second measure, harmonicity, and a blend with roughness
+  (`docs/harmonicity-design.md`), not yet approved or built. Roughness alone
+  acts like a repulsion and leaves many shallow wells; harmonicity scores
+  how strongly a chord points at one fundamental. The model's steps and
+  defaults were read from its published code before designing.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
