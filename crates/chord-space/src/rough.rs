@@ -6,7 +6,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use chord_math::roughness::{self, Field, Timbre, Well};
+use chord_math::roughness::{self, Dip, Field, Timbre, Well};
 use chord_math::theory;
 
 use crate::audio::{Play, PlayQueue};
@@ -29,6 +29,29 @@ const MAX_WELL_MARKERS: usize = 60;
 const PICK_PIXELS: f32 = 14.0;
 /// Seconds a picked chord sounds.
 const PICK_SECONDS: f32 = 1.8;
+
+/// Seconds between the notes of the scale when it is played.
+const SCALE_STEP_SECONDS: f32 = 0.4;
+/// Points along the probe curve.
+const PROBE_STEPS: usize = 2400;
+
+/// The scale strip: the chords typed in the box sounding together, and the
+/// roughness one more voice would feel against them across an octave.
+#[derive(Default)]
+pub struct Strip {
+    /// The stacked notes, in semitones above middle C.
+    pub notes: Vec<f64>,
+    pub curve: Vec<(f64, f64)>,
+    pub dips: Vec<Dip>,
+    pub errors: Vec<String>,
+}
+
+/// The scale being played, one note at a time.
+pub struct ScalePlayback {
+    pub pitches: Vec<f64>,
+    pub index: usize,
+    pub timer: Timer,
+}
 
 /// What is selected in this mode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,6 +95,10 @@ pub struct RoughState {
     /// 2 voices: the curve, ready to draw.
     pub curve: Vec<Vec3>,
     pub selected: Option<Picked>,
+    pub strip: Strip,
+    /// The text and timbre the strip was last computed for.
+    strip_for: Option<(String, Timbre)>,
+    pub scale_playback: Option<ScalePlayback>,
     /// Said once when the mode had to change the voice count.
     pub notice: Option<String>,
     /// The field must be recomputed (timbre or voice count changed).
@@ -103,6 +130,9 @@ impl RoughState {
             chords: Vec::new(),
             curve: Vec::new(),
             selected: None,
+            strip: Strip::default(),
+            strip_for: None,
+            scale_playback: None,
             notice: None,
             dirty: true,
             restyle: true,
@@ -124,6 +154,49 @@ impl RoughState {
     pub fn play(&self, pitches: Vec<f64>, seconds: f32) -> Play {
         let timbre = self.timbre();
         Play { pitches, seconds, partials: Some((timbre.ratios, timbre.amps)) }
+    }
+
+    /// Recompute the scale strip for the chords in `text`. Any unreadable
+    /// chord empties the strip and is reported; empty text is not an error.
+    pub fn restrip(&mut self, text: &str) {
+        let timbre = self.timbre();
+        let parsed = chord_math::theory::parse_progression_any(text);
+        self.scale_playback = None;
+        self.strip = if parsed.errors.is_empty() {
+            let notes = roughness::stack(&parsed.chords);
+            let curve = roughness::probe(&timbre, &notes, PROBE_STEPS);
+            let dips = roughness::dips(&curve);
+            Strip { notes, curve, dips, errors: Vec::new() }
+        } else {
+            Strip { errors: parsed.errors, ..Strip::default() }
+        };
+        self.strip_for = Some((text.to_string(), timbre));
+    }
+
+    /// The dips that count as scale notes: at least `cut` times as deep as
+    /// the deepest one.
+    pub fn marked_dips(&self) -> Vec<Dip> {
+        let deepest = self.strip.dips.iter().map(|d| d.depth).fold(0.0, f64::max);
+        self.strip
+            .dips
+            .iter()
+            .copied()
+            .filter(|d| d.depth >= self.cut as f64 * deepest && d.depth > 0.0)
+            .collect()
+    }
+
+    /// Start playing the marked dips in rising order.
+    pub fn start_scale(&mut self, queue: &mut PlayQueue) {
+        let pitches: Vec<f64> =
+            self.marked_dips().iter().map(|d| roughness::HELD_MIDI + d.semis).collect();
+        if let Some(first) = pitches.first() {
+            queue.0.push(self.play(vec![*first], SCALE_STEP_SECONDS * 1.5));
+            self.scale_playback = Some(ScalePlayback {
+                pitches,
+                index: 0,
+                timer: Timer::from_seconds(SCALE_STEP_SECONDS, TimerMode::Repeating),
+            });
+        }
     }
 
     /// Wells on show, smoothest first: doublings left out when hidden, and
@@ -185,9 +258,9 @@ pub struct RoughCloud;
 #[derive(Component)]
 pub struct RoughWell;
 
-/// A 12-note chord dot; the index is into `RoughState::chords`.
+/// A 12-note chord dot.
 #[derive(Component)]
-pub struct RoughChord(pub usize);
+pub struct RoughChord;
 
 /// Grid spacing in semitones for each voice count.
 fn grid_step(n: usize) -> f64 {
@@ -467,7 +540,7 @@ pub fn rebuild(
         ));
     }
     let lift = if n == 3 { Vec3::Y * 0.06 } else { Vec3::ZERO };
-    for (index, dot) in rough.chords.iter().enumerate() {
+    for dot in &rough.chords {
         let kind = theory::classify(&dot.pitches).map(|c| c.type_index);
         let radius = match (kind, n) {
             (Some(_), _) => 0.17,
@@ -477,7 +550,7 @@ pub fn rebuild(
         };
         commands.spawn((
             RoughEntity,
-            RoughChord(index),
+            RoughChord,
             Mesh3d(palette.mesh()),
             MeshMaterial3d(palette.material(kind)),
             Transform::from_translation(dot.position + lift).with_scale(Vec3::splat(radius)),
@@ -494,6 +567,38 @@ fn field_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMa
         cull_mode: None,
         ..default()
     })
+}
+
+/// Keep the scale strip in step with the chord box and the timbre.
+pub fn sync_strip(view: Res<ViewState>, mut rough: ResMut<RoughState>) {
+    let current = rough.timbre();
+    let fresh = rough
+        .strip_for
+        .as_ref()
+        .is_some_and(|(text, timbre)| *text == view.progression_text && *timbre == current);
+    if !fresh {
+        rough.restrip(&view.progression_text);
+    }
+}
+
+/// Step through the scale while it is being played.
+pub fn scale_playback(
+    mut rough: ResMut<RoughState>,
+    mut queue: ResMut<PlayQueue>,
+    time: Res<Time>,
+) {
+    let Some(playback) = rough.scale_playback.as_mut() else { return };
+    if !playback.timer.tick(time.delta()).just_finished() {
+        return;
+    }
+    playback.index += 1;
+    match playback.pitches.get(playback.index).copied() {
+        Some(pitch) => {
+            let play = rough.play(vec![pitch], SCALE_STEP_SECONDS * 1.5);
+            queue.0.push(play);
+        }
+        None => rough.scale_playback = None,
+    }
 }
 
 /// Respawn the well markers: solid dots, the smoothest largest.
@@ -638,6 +743,54 @@ pub fn draw(rough: Res<RoughState>, mut gizmos: Gizmos) {
                     gizmos.line(corners[a], corners[b], GUIDE_COLOUR);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_follows_the_chord_text() {
+        let mut rough = RoughState::new("harmonic", None, None);
+        rough.restrip("C");
+        assert_eq!(rough.strip.notes, vec![0.0, 4.0, 7.0]);
+        assert!(rough.strip.errors.is_empty());
+        assert_eq!(rough.strip.curve.len(), PROBE_STEPS + 1);
+        for target in [4.0, 7.0] {
+            assert!(
+                rough.strip.dips.iter().any(|d| (d.semis - target).abs() < 0.05),
+                "no dip at {target}"
+            );
+        }
+        let marked = rough.marked_dips();
+        assert!(!marked.is_empty() && marked.len() <= rough.strip.dips.len());
+        rough.cut = 0.0;
+        assert_eq!(rough.marked_dips().len(), rough.strip.dips.iter().filter(|d| d.depth > 0.0).count());
+
+        rough.restrip("C Xq");
+        assert!(rough.strip.curve.is_empty() && rough.strip.dips.is_empty());
+        assert_eq!(rough.strip.errors.len(), 1);
+        assert!(rough.marked_dips().is_empty());
+
+        rough.restrip("");
+        assert!(rough.strip.curve.is_empty() && rough.strip.errors.is_empty());
+    }
+
+    #[test]
+    fn chords_keep_their_own_size_in_the_strip() {
+        let mut rough = RoughState::new("harmonic", None, None);
+        rough.restrip("C Cmaj7");
+        assert_eq!(rough.strip.notes, vec![0.0, 4.0, 7.0, 11.0]);
+    }
+
+    #[test]
+    fn positions_are_one_unit_per_semitone() {
+        for n in [2, 3, 4] {
+            let a = position(n, &[1.0, 5.0, 9.0], 0.5);
+            let b = position(n, &[3.0, 5.0, 9.0], 0.5);
+            assert!((a.distance(b) - 2.0).abs() < 1e-5);
         }
     }
 }

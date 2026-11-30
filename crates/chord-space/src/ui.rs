@@ -244,6 +244,13 @@ pub fn panel(
             );
         });
 
+    if view.mode == Mode::Roughness {
+        egui::Window::new("Scale from stacked chords")
+            .anchor(egui::Align2::LEFT_BOTTOM, [12.0, -12.0])
+            .resizable(false)
+            .show(ctx, |ui| scale_strip(ui, &mut view, &mut rough, &mut queue));
+    }
+
     hover.0 = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     Ok(())
 }
@@ -423,4 +430,138 @@ fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue)
     if ui.button("Play again").clicked() {
         queue.0.push(rough.play(rough.pitches_of(picked), 1.8));
     }
+}
+
+/// The scale strip: chords in, probe curve and its dips out.
+fn scale_strip(
+    ui: &mut egui::Ui,
+    view: &mut ViewState,
+    rough: &mut RoughState,
+    queue: &mut PlayQueue,
+) {
+    const WIDTH: f32 = 860.0;
+    const HEIGHT: f32 = 150.0;
+    let marked = rough.marked_dips();
+
+    ui.horizontal(|ui| {
+        ui.label("Chords");
+        ui.add(
+            egui::TextEdit::singleline(&mut view.progression_text)
+                .hint_text("C F G  or  [C E G] [C F A]")
+                .desired_width(240.0),
+        );
+        if ui.button("Play chords").clicked() && !rough.strip.notes.is_empty() {
+            let pitches = rough.strip.notes.iter().map(|s| roughness::HELD_MIDI + s).collect();
+            queue.0.push(rough.play(pitches, 2.0));
+        }
+        let playing = rough.scale_playback.is_some();
+        if ui.button(if playing { "Stop" } else { "Play scale" }).clicked() {
+            if playing {
+                rough.scale_playback = None;
+            } else {
+                rough.start_scale(queue);
+            }
+        }
+        ui.add(egui::Slider::new(&mut rough.cut, 0.0..=1.0).text("depth cut"));
+    });
+    for error in &rough.strip.errors {
+        ui.colored_label(egui::Color32::from_rgb(240, 120, 90), error);
+    }
+
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(WIDTH, HEIGHT), egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    let dim = egui::Color32::from_gray(95);
+    let text = egui::Color32::from_gray(190);
+    let accent = egui::Color32::from_rgb(255, 77, 184);
+    let font = egui::FontId::proportional(11.0);
+    let (left, right) = (rect.left() + 10.0, rect.right() - 10.0);
+    let (top, bottom) = (rect.top() + 26.0, rect.bottom() - 20.0);
+    let x_of = |semis: f64| left + (right - left) * (semis / roughness::SPAN) as f32;
+
+    for semitone in 0..=12 {
+        let x = x_of(semitone as f64);
+        painter.line_segment(
+            [egui::pos2(x, top), egui::pos2(x, bottom)],
+            egui::Stroke::new(1.0, egui::Color32::from_gray(48)),
+        );
+        painter.text(
+            egui::pos2(x, bottom + 3.0),
+            egui::Align2::CENTER_TOP,
+            theory::note_name(60 + semitone),
+            font.clone(),
+            dim,
+        );
+    }
+    // The stacked notes, by pitch class.
+    for note in &rough.strip.notes {
+        let x = x_of(note.rem_euclid(12.0));
+        painter.line_segment(
+            [egui::pos2(x, bottom - 8.0), egui::pos2(x, bottom)],
+            egui::Stroke::new(3.0, egui::Color32::from_rgb(245, 184, 51)),
+        );
+    }
+
+    let curve = &rough.strip.curve;
+    if curve.is_empty() {
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "Type chords to stack them.",
+            egui::FontId::proportional(13.0),
+            dim,
+        );
+    } else {
+        let low = curve.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let high = curve.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+        let range = (high - low).max(1e-12);
+        let y_of = |value: f64| bottom - (bottom - top) * ((value - low) / range) as f32;
+        let line: Vec<egui::Pos2> =
+            curve.iter().map(|(semis, value)| egui::pos2(x_of(*semis), y_of(*value))).collect();
+        painter.add(egui::Shape::line(line, egui::Stroke::new(1.5, text)));
+        for dip in &rough.strip.dips {
+            painter.circle_filled(egui::pos2(x_of(dip.semis), y_of(dip.value)), 2.0, dim);
+        }
+        for dip in &marked {
+            let at = egui::pos2(x_of(dip.semis), y_of(dip.value));
+            painter.circle_filled(at, 4.0, accent);
+            painter.text(
+                egui::pos2(at.x, rect.top() + 2.0),
+                egui::Align2::CENTER_TOP,
+                dip_label(dip.semis),
+                font.clone(),
+                accent,
+            );
+        }
+        if response.clicked() {
+            if let Some(pointer) = response.interact_pointer_pos() {
+                let nearest = marked.iter().min_by(|a, b| {
+                    (x_of(a.semis) - pointer.x).abs().total_cmp(&(x_of(b.semis) - pointer.x).abs())
+                });
+                if let Some(dip) = nearest.filter(|d| (x_of(d.semis) - pointer.x).abs() < 12.0) {
+                    queue.0.push(rough.play(vec![roughness::HELD_MIDI + dip.semis], 1.2));
+                }
+            }
+        }
+    }
+
+    // The two ends of the octave are the same note.
+    let notes = marked.iter().filter(|d| d.semis < roughness::SPAN - 0.01).count();
+    ui.label(
+        egui::RichText::new(format!(
+            "Scale: {notes} notes. Dips are where one more voice beats least against these \
+             chords; a pink dot is a dip at least the depth cut times as deep as the deepest. \
+             Labels give the nearest piano note and the offset in cents. Click a dot to hear it."
+        ))
+        .small()
+        .weak(),
+    );
+}
+
+/// Nearest piano note to a pitch, with the offset in cents when it is off.
+fn dip_label(semis: f64) -> String {
+    let nearest = semis.round();
+    let cents = ((semis - nearest) * 100.0).round() as i32;
+    let name = theory::note_name(60 + nearest as i32);
+    if cents == 0 { name.to_string() } else { format!("{name}{cents:+}") }
 }

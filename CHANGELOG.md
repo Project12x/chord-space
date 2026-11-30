@@ -68,5 +68,14 @@ All notable changes to this project are documented here. The format follows
   this mode uses the chosen timbre, so a well is heard with the overtones
   the field was computed from; Chords mode keeps its plain voice. The play
   queue now carries an optional overtone list for this.
+- Scale strip in Roughness mode: the chords in the text box sound together
+  (each at its own size, a shared note counted once) and a curve shows the
+  roughness one more voice would feel across the octave. Every dip is
+  drawn; those at least the "depth cut" times as deep as the deepest are
+  marked, named with their offset in cents and playable, singly or as a
+  scale. Known limit: a voice landing exactly on a note already in the
+  chords does not beat against it, so the chords' own notes are always
+  dips. With piano-tuned chords the strip mostly hands back their notes;
+  the dips between them are what the timbre adds.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
