@@ -5,12 +5,14 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use chord_math::roughness::{self, Field, Timbre, Well};
 use chord_math::theory;
 
+use crate::audio::{Play, PlayQueue};
 use crate::path::ProgressionState;
 use crate::points::Palette;
-use crate::state::{ChordPoint, Mode, ViewState};
+use crate::state::{ChordPoint, Mode, UiHover, ViewState};
 
 /// Most voices this mode shows.
 pub const MAX_VOICES: usize = 4;
@@ -19,6 +21,23 @@ const CURVE_COLOUR: Color = Color::srgb(0.93, 0.91, 0.85);
 /// Height of the 2-voice curve and the 3-voice surface, in scene units.
 const CURVE_HEIGHT: f32 = 6.0;
 const SURFACE_HEIGHT: f32 = 5.0;
+/// Not used by the roughness ramp or by any chord type.
+const WELL_COLOUR: Color = Color::srgb(1.0, 0.30, 0.72);
+/// Most well markers drawn at once, smoothest first.
+const MAX_WELL_MARKERS: usize = 60;
+/// How close (in pixels) a click must be to pick something.
+const PICK_PIXELS: f32 = 14.0;
+/// Seconds a picked chord sounds.
+const PICK_SECONDS: f32 = 1.8;
+
+/// What is selected in this mode.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Picked {
+    /// Index into `RoughState::wells`.
+    Well(usize),
+    /// Index into `RoughState::chords`.
+    Chord(usize),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimbreKind {
@@ -47,16 +66,20 @@ pub struct RoughState {
     pub cut: f32,
     pub field: Option<Field>,
     pub wells: Vec<Well>,
+    /// Scene position of each well.
+    pub well_positions: Vec<Vec3>,
     pub chords: Vec<ChordDot>,
     /// 2 voices: the curve, ready to draw.
     pub curve: Vec<Vec3>,
-    pub selected: Option<usize>,
+    pub selected: Option<Picked>,
     /// Said once when the mode had to change the voice count.
     pub notice: Option<String>,
     /// The field must be recomputed (timbre or voice count changed).
     pub dirty: bool,
     /// The 4-voice cloud must be redrawn (level changed).
     pub restyle: bool,
+    /// The well markers must be respawned.
+    pub remark: bool,
     built_n: usize,
 }
 
@@ -76,12 +99,14 @@ impl RoughState {
             cut: 0.15,
             field: None,
             wells: Vec::new(),
+            well_positions: Vec::new(),
             chords: Vec::new(),
             curve: Vec::new(),
             selected: None,
             notice: None,
             dirty: true,
             restyle: true,
+            remark: true,
             built_n: 0,
         }
     }
@@ -93,6 +118,59 @@ impl RoughState {
             TimbreKind::Stretched => Timbre::stretched(self.partials, self.rolloff, self.octave),
         }
     }
+
+    /// A chord to play with this mode's timbre, so what is heard is what the
+    /// field was computed from.
+    pub fn play(&self, pitches: Vec<f64>, seconds: f32) -> Play {
+        let timbre = self.timbre();
+        Play { pitches, seconds, partials: Some((timbre.ratios, timbre.amps)) }
+    }
+
+    /// Wells on show, smoothest first: doublings left out when hidden, and
+    /// no more than can be drawn.
+    pub fn shown_wells(&self) -> Vec<usize> {
+        (0..self.wells.len())
+            .filter(|i| !(self.hide_doublings && self.wells[*i].doubling))
+            .take(MAX_WELL_MARKERS)
+            .collect()
+    }
+
+    /// MIDI pitches of a selection, held voice included.
+    pub fn pitches_of(&self, picked: Picked) -> Vec<f64> {
+        match picked {
+            Picked::Well(i) => self.wells.get(i).map_or(Vec::new(), |w| {
+                std::iter::once(roughness::HELD_MIDI)
+                    .chain(w.semis.iter().map(|s| roughness::HELD_MIDI + s))
+                    .collect()
+            }),
+            Picked::Chord(i) => self
+                .chords
+                .get(i)
+                .map_or(Vec::new(), |c| c.pitches.iter().map(|p| *p as f64).collect()),
+        }
+    }
+
+    /// Roughness of a value as a share of the field's range, 0 to 1.
+    pub fn share(&self, value: f64) -> f32 {
+        self.field.as_ref().map_or(0.0, |f| f.normalised(value))
+    }
+
+    /// The 12-note chord nearest a well, and the total movement in semitones
+    /// to reach it.
+    pub fn nearest_chord(&self, well: &Well) -> Option<(usize, f64)> {
+        self.chords
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let moved: f64 = c.pitches[1..]
+                    .iter()
+                    .zip(&well.semis)
+                    .map(|(p, s)| (*p as f64 - roughness::HELD_MIDI - s).abs())
+                    .sum();
+                (i, moved)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
 }
 
 /// Everything this mode spawns, so leaving it can clear the scene.
@@ -102,6 +180,10 @@ pub struct RoughEntity;
 /// The generated field mesh (3-voice surface or 4-voice cloud).
 #[derive(Component)]
 pub struct RoughCloud;
+
+/// A well marker.
+#[derive(Component)]
+pub struct RoughWell;
 
 /// A 12-note chord dot; the index is into `RoughState::chords`.
 #[derive(Component)]
@@ -346,6 +428,7 @@ pub fn rebuild(
     }
     rough.dirty = false;
     rough.restyle = true;
+    rough.remark = true;
     rough.built_n = n;
     rough.selected = None;
     for entity in &existing {
@@ -355,6 +438,13 @@ pub fn rebuild(
     let timbre = rough.timbre();
     let field = roughness::field(&timbre, n, grid_step(n));
     rough.chords = chord_dots(&field);
+    rough.wells = roughness::wells(&timbre, &field);
+    rough.well_positions = rough
+        .wells
+        .iter()
+        // On the surface, sit the marker on top of it instead of half inside.
+        .map(|w| position(n, &w.semis, field.normalised(w.value)) + Vec3::Y * if n == 3 { 0.1 } else { 0.0 })
+        .collect();
     rough.curve = if n == 2 {
         field
             .samples
@@ -406,6 +496,37 @@ fn field_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMa
     })
 }
 
+/// Respawn the well markers: solid dots, the smoothest largest.
+pub fn mark_wells(
+    mut rough: ResMut<RoughState>,
+    palette: Res<Palette>,
+    existing: Query<Entity, With<RoughWell>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut commands: Commands,
+) {
+    if !rough.remark {
+        return;
+    }
+    rough.remark = false;
+    for entity in &existing {
+        commands.entity(entity).despawn();
+    }
+    let material =
+        materials.add(StandardMaterial { base_color: WELL_COLOUR, unlit: true, ..default() });
+    let shown = rough.shown_wells();
+    for (rank, &index) in shown.iter().enumerate() {
+        let t = rank as f32 / shown.len().max(2) as f32;
+        commands.spawn((
+            RoughEntity,
+            RoughWell,
+            Mesh3d(palette.mesh()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(rough.well_positions[index])
+                .with_scale(Vec3::splat(0.24 - 0.14 * t)),
+        ));
+    }
+}
+
 /// 4 voices: redraw the cloud when the level or the field changed.
 pub fn apply_level(
     mut rough: ResMut<RoughState>,
@@ -430,10 +551,65 @@ pub fn apply_level(
     ));
 }
 
-/// Outline of the region and, for 2 voices, the curve itself.
+/// Click (press and release without dragging) selects the nearest well or
+/// 12-note chord under the cursor and plays it. Wells win ties.
+pub fn pick(
+    mut rough: ResMut<RoughState>,
+    hover: Res<UiHover>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform)>,
+    mut pressed_at: Local<Option<Vec2>>,
+    mut queue: ResMut<PlayQueue>,
+) {
+    let Some(cursor) = window.cursor_position() else { return };
+    if buttons.just_pressed(MouseButton::Left) {
+        *pressed_at = (!hover.0).then_some(cursor);
+    }
+    if !buttons.just_released(MouseButton::Left) {
+        return;
+    }
+    let Some(start) = pressed_at.take() else { return };
+    if start.distance(cursor) > 4.0 || hover.0 {
+        return;
+    }
+    let (camera, camera_transform) = *camera;
+    let reach = |world: Vec3| {
+        camera
+            .world_to_viewport(camera_transform, world)
+            .ok()
+            .map(|screen| screen.distance(cursor))
+            .filter(|pixels| *pixels <= PICK_PIXELS)
+    };
+    let wells = rough
+        .shown_wells()
+        .into_iter()
+        .filter_map(|i| reach(rough.well_positions[i]).map(|d| (Picked::Well(i), d)));
+    let chords = rough
+        .chords
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| reach(c.position).map(|d| (Picked::Chord(i), d + 1.0)));
+    let best = wells.chain(chords).min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((picked, _)) = best {
+        rough.selected = Some(picked);
+        let play = rough.play(rough.pitches_of(picked), PICK_SECONDS);
+        queue.0.push(play);
+    }
+}
+
+/// Outline of the region, the selection and, for 2 voices, the curve itself.
 pub fn draw(rough: Res<RoughState>, mut gizmos: Gizmos) {
     let Some(field) = rough.field.as_ref() else { return };
     let n = field.n;
+    let selected = match rough.selected {
+        Some(Picked::Well(i)) => rough.well_positions.get(i).copied(),
+        Some(Picked::Chord(i)) => rough.chords.get(i).map(|c| c.position),
+        None => None,
+    };
+    if let Some(at) = selected {
+        gizmos.sphere(at, 0.5, Color::WHITE);
+    }
     let corner = |semis: &[f64]| position(n, semis, 0.0);
     match n {
         2 => {

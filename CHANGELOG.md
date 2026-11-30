@@ -61,5 +61,12 @@ All notable changes to this project are documented here. The format follows
   not a share of the roughness range: the range is dominated by the peak
   where all voices crowd together, which left almost nothing visible.
   Entering the mode with 5 or 6 voices drops to 4 and says so.
+- Wells in Roughness mode: pink markers (the 60 smoothest, largest first),
+  click to hear and read off each interval with its nearest ratio and offset
+  in cents, the nearest piano chord, and a list of the 12 smoothest. Wells
+  that are only a unison or octave doubling are hidden by default. Sound in
+  this mode uses the chosen timbre, so a well is heard with the overtones
+  the field was computed from; Chords mode keeps its plain voice. The play
+  queue now carries an optional overtone list for this.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

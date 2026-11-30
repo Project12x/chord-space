@@ -2,11 +2,11 @@
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
-use chord_math::{space, theory};
+use chord_math::{roughness, space, theory};
 
-use crate::audio::PlayQueue;
+use crate::audio::{Play, PlayQueue};
 use crate::path::ProgressionState;
-use crate::rough::{MAX_VOICES, RoughState, TimbreKind};
+use crate::rough::{MAX_VOICES, Picked, RoughState, TimbreKind};
 use crate::state::{ColourBy, Mode, Points, UiHover, ViewState, sounding_pitches};
 
 /// Plain-language name of a basis coordinate.
@@ -73,7 +73,7 @@ pub fn panel(
                 }
             });
             if view.mode == Mode::Roughness {
-                rough_controls(ui, &mut view, &mut rough);
+                rough_controls(ui, &mut view, &mut rough, &mut queue);
                 return;
             }
 
@@ -180,7 +180,7 @@ pub fn panel(
                     ui.label(egui::RichText::new(theory::name_chord(&data.pitches)).strong());
                     ui.label(notes.join("  "));
                     if ui.button("Play again").clicked() {
-                        queue.0.push((sounding, 1.4));
+                        queue.0.push(Play::plain(sounding, 1.4));
                     }
                 }
                 None => {
@@ -249,7 +249,12 @@ pub fn panel(
 }
 
 /// The panel in Roughness mode.
-fn rough_controls(ui: &mut egui::Ui, view: &mut ViewState, rough: &mut RoughState) {
+fn rough_controls(
+    ui: &mut egui::Ui,
+    view: &mut ViewState,
+    rough: &mut RoughState,
+    queue: &mut PlayQueue,
+) {
     ui.horizontal(|ui| {
         ui.label("Voices");
         for n in 2..=MAX_VOICES {
@@ -301,9 +306,6 @@ fn rough_controls(ui: &mut egui::Ui, view: &mut ViewState, rough: &mut RoughStat
             rough.level = level;
             rough.restyle = true;
         }
-        if ui.checkbox(&mut rough.hide_doublings, "Hide doublings (unison, octave)").changed() {
-            rough.restyle = true;
-        }
         ui.label(
             egui::RichText::new(
                 "Level is the share of points drawn, smoothest first. Colour runs from the \
@@ -315,6 +317,43 @@ fn rough_controls(ui: &mut egui::Ui, view: &mut ViewState, rough: &mut RoughStat
     } else {
         ui.label(
             egui::RichText::new("Height and colour are roughness: blue is smooth, yellow rough.")
+                .small()
+                .weak(),
+        );
+    }
+
+    if ui.checkbox(&mut rough.hide_doublings, "Hide doublings (unison, octave)").changed() {
+        rough.restyle = true;
+        rough.remark = true;
+        if let Some(Picked::Well(i)) = rough.selected {
+            if rough.wells.get(i).is_some_and(|w| w.doubling) {
+                rough.selected = None;
+            }
+        }
+    }
+
+    ui.separator();
+    rough_selection(ui, rough, queue);
+
+    ui.separator();
+    ui.label("Wells, smoothest first");
+    let shown = rough.shown_wells();
+    if shown.is_empty() {
+        ui.label(egui::RichText::new("No wells for this timbre.").weak());
+    }
+    for &index in shown.iter().take(12) {
+        let well = &rough.wells[index];
+        let label = format!("{}   {:.0}%", well_ratios(well), rough.share(well.value) * 100.0);
+        let selected = rough.selected == Some(Picked::Well(index));
+        if ui.selectable_label(selected, label).clicked() {
+            rough.selected = Some(Picked::Well(index));
+            let play = rough.play(rough.pitches_of(Picked::Well(index)), 1.8);
+            queue.0.push(play);
+        }
+    }
+    if shown.len() > 12 {
+        ui.label(
+            egui::RichText::new(format!("{} more are marked in the view.", shown.len() - 12))
                 .small()
                 .weak(),
         );
@@ -333,4 +372,55 @@ fn rough_controls(ui: &mut egui::Ui, view: &mut ViewState, rough: &mut RoughStat
     ui.label(
         egui::RichText::new("Drag to orbit, right-drag to pan, scroll to zoom.").small().weak(),
     );
+}
+
+/// A well's intervals above the held voice as nearest-ratio labels. A "~"
+/// marks any that is more than 5 cents from the ratio named.
+fn well_ratios(well: &roughness::Well) -> String {
+    well.semis
+        .iter()
+        .map(|s| {
+            let (p, q, offset) = roughness::nearest_ratio(*s);
+            if offset.abs() > 0.05 { format!("~{p}:{q}") } else { format!("{p}:{q}") }
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+/// Details of the selected well or chord.
+fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue) {
+    let Some(picked) = rough.selected else {
+        ui.label(egui::RichText::new("Click a well (pink) or a chord to hear it.").weak());
+        return;
+    };
+    match picked {
+        Picked::Well(index) => {
+            let Some(well) = rough.wells.get(index) else { return };
+            ui.label(egui::RichText::new("Well").strong());
+            for semis in &well.semis {
+                let (p, q, offset) = roughness::nearest_ratio(*semis);
+                ui.label(format!(
+                    "{semis:.2} semitones above C: {p}:{q} {:+.0} cents",
+                    offset * 100.0
+                ));
+            }
+            ui.label(format!("Roughness {:.0}% of this field's range", rough.share(well.value) * 100.0));
+            if let Some((chord, moved)) = rough.nearest_chord(well) {
+                ui.label(format!(
+                    "Nearest piano chord: {}, {moved:.2} semitones of movement away",
+                    theory::name_chord(&rough.chords[chord].pitches)
+                ));
+            }
+        }
+        Picked::Chord(index) => {
+            let Some(chord) = rough.chords.get(index) else { return };
+            let notes: Vec<&str> = chord.pitches.iter().map(|p| theory::note_name(*p)).collect();
+            ui.label(egui::RichText::new(theory::name_chord(&chord.pitches)).strong());
+            ui.label(notes.join("  "));
+            ui.label(format!("Roughness {:.0}% of this field's range", rough.share(chord.value) * 100.0));
+        }
+    }
+    if ui.button("Play again").clicked() {
+        queue.0.push(rough.play(rough.pitches_of(picked), 1.8));
+    }
 }

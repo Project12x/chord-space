@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use chord_math::{space, theory};
 
-use crate::audio::PlayQueue;
+use crate::audio::{Play, PlayQueue};
 use crate::state::{Points, ViewState, to_vec3};
 
 const STEP_SECONDS: f32 = 1.0;
@@ -68,7 +68,7 @@ impl ProgressionState {
 
     pub fn start(&mut self, queue: &mut PlayQueue) {
         if let Some(first) = self.placed.voicings.first() {
-            queue.0.push((first.clone(), STEP_SECONDS * 1.3));
+            queue.0.push(Play::plain(first.clone(), STEP_SECONDS * 1.3));
             self.playing = Some(Playback {
                 index: 0,
                 timer: Timer::from_seconds(STEP_SECONDS, TimerMode::Repeating),
@@ -102,7 +102,7 @@ pub fn advance_playback(
         return;
     }
     playback.index = next;
-    queue.0.push((progression.placed.voicings[next].clone(), STEP_SECONDS * 1.3));
+    queue.0.push(Play::plain(progression.placed.voicings[next].clone(), STEP_SECONDS * 1.3));
 }
 
 pub fn draw(

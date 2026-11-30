@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use chord_math::{space, theory};
 
-use crate::audio::PlayQueue;
+use crate::audio::{Play, PlayQueue};
 use crate::state::{ChordPoint, ColourBy, PointData, Points, UiHover, ViewState, to_vec3};
 
 const NAMED_RADIUS: f32 = 0.17;
@@ -227,6 +227,9 @@ pub fn pick(
     }
     if let Some((index, _)) = best {
         view.selected = Some(index);
-        queue.0.push((crate::state::sounding_pitches(&points.data[index].pitches, view.folded), 1.4));
+        queue.0.push(Play::plain(
+            crate::state::sounding_pitches(&points.data[index].pitches, view.folded),
+            1.4,
+        ));
     }
 }

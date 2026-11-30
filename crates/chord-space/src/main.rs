@@ -66,7 +66,7 @@ fn main() {
                 )
                     .chain()
                     .run_if(in_mode(Mode::Chords)),
-                (rough::rebuild, rough::apply_level, rough::draw)
+                (rough::rebuild, rough::mark_wells, rough::apply_level, rough::pick, rough::draw)
                     .chain()
                     .run_if(in_mode(Mode::Roughness)),
                 frame_camera,
