@@ -109,7 +109,7 @@ pub struct Sample {
     pub value: f32,
 }
 
-/// Roughness on a grid over the free voices, with one voice held at middle
+/// A measure on a grid over the free voices, with one voice held at middle
 /// C. Only the low-to-high wedge is kept: swapping voices changes nothing.
 #[derive(Debug, Clone, Default)]
 pub struct Field {
@@ -122,31 +122,87 @@ pub struct Field {
     pub samples: Vec<Sample>,
     pub min: f32,
     pub max: f32,
-    /// `between` for every pair of grid pitches, `size * size`.
-    table: Vec<f64>,
-    /// `within` for every grid pitch.
-    own: Vec<f64>,
+    /// Every grid point of the cube, `size^(n-1)` values; only the wedge is
+    /// filled.
+    dense: Vec<f32>,
 }
 
 impl Field {
-    /// Roughness with the free voices at these grid indices.
-    pub fn value_at(&self, at: &[usize]) -> f64 {
-        let mut total = self.own[0];
-        for (i, &a) in at.iter().enumerate() {
-            total += self.own[a] + self.table[a];
-            for &b in &at[i + 1..] {
-                total += self.table[a * self.size + b];
-            }
-        }
-        total
+    /// Grid points per axis and the exact spacing for a wanted spacing.
+    pub fn grid(step: f64) -> (usize, f64) {
+        let step = step.clamp(0.005, SPAN);
+        let size = (SPAN / step).round() as usize + 1;
+        (size, SPAN / (size - 1) as f64)
     }
 
-    /// Where a value sits between the field's smoothest and roughest points,
+    fn slot(&self, at: &[usize]) -> usize {
+        at.iter().fold(0, |index, &a| index * self.size + a)
+    }
+
+    /// Fill a field for `n` voices (2 to 4) by asking for the value at each
+    /// point of the wedge, given as grid indices of the free voices.
+    pub fn from_fn(n: usize, step: f64, mut value: impl FnMut(&[usize]) -> f64) -> Field {
+        let n = n.clamp(2, 4);
+        let (size, step) = Field::grid(step);
+        let mut out = Field {
+            n,
+            step,
+            size,
+            dense: vec![f32::NAN; size.pow(n as u32 - 1)],
+            ..Field::default()
+        };
+        let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
+        let mut samples = Vec::new();
+        for_each_wedge(n - 1, size, |at| {
+            let v = value(at) as f32;
+            min = min.min(v);
+            max = max.max(v);
+            let mut indices = [0u16; 3];
+            for (slot, &a) in indices.iter_mut().zip(at) {
+                *slot = a as u16;
+            }
+            samples.push(Sample { at: indices, value: v });
+            let slot = out.slot(at);
+            out.dense[slot] = v;
+        });
+        out.samples = samples;
+        out.min = min;
+        out.max = max;
+        out
+    }
+
+    /// The value with the free voices at these grid indices (low to high).
+    pub fn value_at(&self, at: &[usize]) -> f64 {
+        self.dense[self.slot(at)] as f64
+    }
+
+    /// Where a value sits between the field's lowest and highest points,
     /// 0 to 1.
     pub fn normalised(&self, value: f64) -> f32 {
         let range = self.max - self.min;
         if range <= f32::EPSILON { 0.0 } else { ((value as f32 - self.min) / range).clamp(0.0, 1.0) }
     }
+
+    /// Mix a field where low is good (roughness) with one where high is good
+    /// (harmonicity) into one cost between 0 and 1. Each is first rescaled
+    /// to its own range, which is a choice: another rescaling would move the
+    /// mixed wells. `w` = 0 is the first field alone, 1 the second alone.
+    pub fn mix(low_good: &Field, high_good: &Field, w: f32) -> Field {
+        assert_eq!((low_good.n, low_good.size), (high_good.n, high_good.size), "fields must share a grid");
+        Field::from_fn(low_good.n, low_good.step, |at| {
+            mixed_cost(
+                low_good.normalised(low_good.value_at(at)),
+                high_good.normalised(high_good.value_at(at)),
+                w,
+            ) as f64
+        })
+    }
+}
+
+/// The mixed cost of a point from its two shares, see `Field::mix`.
+pub fn mixed_cost(low_good_share: f32, high_good_share: f32, w: f32) -> f32 {
+    let w = w.clamp(0.0, 1.0);
+    (1.0 - w) * low_good_share + w * (1.0 - high_good_share)
 }
 
 /// Visit every point of the wedge 0 <= a <= b <= ... < size.
@@ -173,12 +229,12 @@ fn for_each_wedge(free: usize, size: usize, mut visit: impl FnMut(&[usize])) {
     }
 }
 
-/// Build the field for `n` voices (2 to 4) on a grid of `step` semitones.
+/// Build the roughness field for `n` voices (2 to 4) on a grid of `step`
+/// semitones. A chord's roughness is a sum over its pairs of voices, so it
+/// is assembled from one table of two-voice values.
 pub fn field(t: &Timbre, n: usize, step: f64) -> Field {
     let n = n.clamp(2, 4);
-    let step = step.clamp(0.005, SPAN);
-    let size = (SPAN / step).round() as usize + 1;
-    let step = SPAN / (size - 1) as f64;
+    let (size, step) = Field::grid(step);
     let freqs: Vec<f64> = (0..size).map(|i| hz(i as f64 * step)).collect();
     let own: Vec<f64> = freqs.iter().map(|f| within(t, *f)).collect();
     let mut table = vec![0.0; size * size];
@@ -191,23 +247,16 @@ pub fn field(t: &Timbre, n: usize, step: f64) -> Field {
             table[j * size + i] = value;
         }
     }
-    let mut out = Field { n, step, size, table, own, ..Field::default() };
-    let mut samples = Vec::new();
-    let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
-    for_each_wedge(n - 1, size, |at| {
-        let value = out.value_at(at) as f32;
-        min = min.min(value);
-        max = max.max(value);
-        let mut indices = [0u16; 3];
-        for (slot, &a) in indices.iter_mut().zip(at) {
-            *slot = a as u16;
+    Field::from_fn(n, step, |at| {
+        let mut total = own[0];
+        for (i, &a) in at.iter().enumerate() {
+            total += own[a] + table[a];
+            for &b in &at[i + 1..] {
+                total += table[a * size + b];
+            }
         }
-        samples.push(Sample { at: indices, value });
-    });
-    out.samples = samples;
-    out.min = min;
-    out.max = max;
-    out
+        total
+    })
 }
 
 /// A local minimum of the field: the free voices' pitches, the roughness
@@ -235,12 +284,7 @@ fn is_doubling(semis: &[f64]) -> bool {
 }
 
 /// Slide a grid minimum to the true minimum nearby, one voice at a time.
-fn refine(t: &Timbre, start: &[f64], step: f64) -> (Vec<f64>, f64) {
-    let value_of = |semis: &[f64]| {
-        let mut all = vec![0.0];
-        all.extend_from_slice(semis);
-        chord(t, &all)
-    };
+fn refine(value_of: &impl Fn(&[f64]) -> f64, start: &[f64], step: f64) -> (Vec<f64>, f64) {
     let mut at = start.to_vec();
     let mut best = value_of(&at);
     let mut h = step / 2.0;
@@ -269,8 +313,19 @@ fn refine(t: &Timbre, start: &[f64], step: f64) -> (Vec<f64>, f64) {
     (at, best)
 }
 
-/// The wells of a field, smoothest first.
+/// The wells of a roughness field, smoothest first.
 pub fn wells(t: &Timbre, field: &Field) -> Vec<Well> {
+    wells_with(field, |semis| {
+        let mut all = vec![0.0];
+        all.extend_from_slice(semis);
+        chord(t, &all)
+    })
+}
+
+/// The wells of any field, lowest first. `exact` gives the field's value
+/// between grid points, from the free voices' pitches in semitones, and is
+/// used to slide each grid minimum to the true one.
+pub fn wells_with(field: &Field, exact: impl Fn(&[f64]) -> f64) -> Vec<Well> {
     let free = field.n - 1;
     let size = field.size as isize;
     let mut found: Vec<Well> = Vec::new();
@@ -306,7 +361,7 @@ pub fn wells(t: &Timbre, field: &Field) -> Vec<Well> {
             }
         }
         let start: Vec<f64> = at.iter().map(|&a| a as f64 * field.step).collect();
-        let (mut semis, value) = refine(t, &start, field.step);
+        let (mut semis, value) = refine(&exact, &start, field.step);
         semis.sort_by(f64::total_cmp);
         if found.iter().any(|w| w.semis.iter().zip(&semis).all(|(a, b)| (a - b).abs() < 0.02)) {
             return;

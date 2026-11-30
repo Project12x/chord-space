@@ -99,5 +99,18 @@ All notable changes to this project are documented here. The format follows
   acts like a repulsion and leaves many shallow wells; harmonicity scores
   how strongly a chord points at one fundamental. The model's steps and
   defaults were read from its published code before designing.
+- `chord-math::harmonicity`: Harrison and Pearce's harmonicity model (how
+  strongly a chord's overtones point at one fundamental), implemented
+  afresh from the logic of their MIT-licensed R code. Blurred spectra are
+  compared in closed form so a chord can be scored between grid points.
+  With overtones moved to whole cents, as the published code does, it
+  reproduces the two published values to five decimal places; an
+  independent re-implementation of the published array method confirmed
+  that rounding is the whole difference. The viewer uses exact overtone
+  places, which shifts those values by about 0.004. Checked by changing the
+  blur: the published-values test failed, then passed once restored.
+- Fields are now plain grids that any measure can fill, two fields can be
+  mixed into one cost, and wells can be found on any field. The maths crate
+  is compiled optimised in development builds.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
