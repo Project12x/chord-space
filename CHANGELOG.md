@@ -38,5 +38,10 @@ All notable changes to this project are documented here. The format follows
   change; rotation angles given on the command line are wrapped so points
   and path cannot be drawn at different rotations; chord players are capped
   at six, because Bevy never removes them when there is no audio device.
+- Design for a roughness landscape mode (`docs/roughness-design.md`), not
+  yet approved or built. The owner wants chords, wells and scales seen as a
+  scalar field of roughness over voice space. The formula's constants were
+  read from Sethares' published code; a throwaway picture confirmed the
+  wells land on the simple ratios before anything was designed.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
