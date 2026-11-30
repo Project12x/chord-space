@@ -315,7 +315,7 @@ fn refine(value_of: &impl Fn(&[f64]) -> f64, start: &[f64], step: f64) -> (Vec<f
 
 /// The wells of a roughness field, smoothest first.
 pub fn wells(t: &Timbre, field: &Field) -> Vec<Well> {
-    wells_with(field, |semis| {
+    wells_with(field, usize::MAX, |semis| {
         let mut all = vec![0.0];
         all.extend_from_slice(semis);
         chord(t, &all)
@@ -324,11 +324,17 @@ pub fn wells(t: &Timbre, field: &Field) -> Vec<Well> {
 
 /// The wells of any field, lowest first. `exact` gives the field's value
 /// between grid points, from the free voices' pitches in semitones, and is
-/// used to slide each grid minimum to the true one.
-pub fn wells_with(field: &Field, exact: impl Fn(&[f64]) -> f64) -> Vec<Well> {
+/// used to slide the `refine` lowest grid minima to the true ones. Any
+/// further minima are kept where the grid found them, accurate to one grid
+/// step: sliding is the slow part, and only the lowest wells are shown.
+pub fn wells_with(
+    field: &Field,
+    refine_limit: usize,
+    exact: impl Fn(&[f64]) -> f64,
+) -> Vec<Well> {
     let free = field.n - 1;
     let size = field.size as isize;
-    let mut found: Vec<Well> = Vec::new();
+    let mut minima: Vec<(f64, Vec<f64>)> = Vec::new();
     let offsets = 3usize.pow(free as u32);
     for_each_wedge(free, field.size, |at| {
         let here = field.value_at(at);
@@ -360,14 +366,19 @@ pub fn wells_with(field: &Field, exact: impl Fn(&[f64]) -> f64) -> Vec<Well> {
                 return;
             }
         }
-        let start: Vec<f64> = at.iter().map(|&a| a as f64 * field.step).collect();
-        let (mut semis, value) = refine(&exact, &start, field.step);
+        minima.push((here, at.iter().map(|&a| a as f64 * field.step).collect()));
+    });
+    minima.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut found: Vec<Well> = Vec::new();
+    for (rank, (grid_value, start)) in minima.into_iter().enumerate() {
+        let (mut semis, value) =
+            if rank < refine_limit { refine(&exact, &start, field.step) } else { (start, grid_value) };
         semis.sort_by(f64::total_cmp);
         if found.iter().any(|w| w.semis.iter().zip(&semis).all(|(a, b)| (a - b).abs() < 0.02)) {
-            return;
+            continue;
         }
         found.push(Well { doubling: is_doubling(&semis), semis, value });
-    });
+    }
     found.sort_by(|a, b| a.value.total_cmp(&b.value));
     found
 }

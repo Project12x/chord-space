@@ -57,11 +57,19 @@ pub fn panel(
     mut hover: ResMut<UiHover>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
-    egui::Window::new("Chord Space")
+    // Roughness mode's panel is long: let it scroll instead of running off
+    // the bottom of the window.
+    let room = (ctx.content_rect().height() - 70.0).max(200.0);
+    let mut window = egui::Window::new("Chord Space")
         .anchor(egui::Align2::RIGHT_TOP, [-12.0, 12.0])
         .default_width(300.0)
-        .resizable(false)
-        .show(ctx, |ui| {
+        .resizable(false);
+    // Only where it is needed: a scrolling window keeps spare height, which
+    // would leave the short Chords panel with an empty tail.
+    if view.mode == Mode::Roughness {
+        window = window.default_height(room).max_height(room).vscroll(true);
+    }
+    window.show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
 
             ui.horizontal(|ui| {
@@ -276,6 +284,22 @@ fn rough_controls(
     }
 
     ui.horizontal(|ui| {
+        ui.label("Measure");
+        for (label, blend) in [("roughness", 0.0), ("mix", 0.5), ("harmonicity", 1.0)] {
+            if ui.selectable_label(rough.blend == blend, label).clicked() && rough.blend != blend {
+                rough.blend = blend;
+                rough.remix = true;
+            }
+        }
+    });
+    // Mixing again is quick but finding the wells is not, so a drag applies
+    // when it is let go.
+    let response = ui.add(egui::Slider::new(&mut rough.blend, 0.0..=1.0).text("blend"));
+    if response.drag_stopped() || (response.changed() && !response.dragged()) {
+        rough.remix = true;
+    }
+
+    ui.horizontal(|ui| {
         ui.label("Timbre");
         for (label, kind) in [
             ("harmonic", TimbreKind::Harmonic),
@@ -317,15 +341,15 @@ fn rough_controls(
         }
         ui.label(
             egui::RichText::new(
-                "Level is the share of points drawn, smoothest first. Colour runs from the \
-                 smoothest drawn (blue) to the roughest drawn (yellow).",
+                "Level is the share of points drawn, lowest first. Colour runs from the \
+                 lowest drawn (blue) to the highest drawn (yellow).",
             )
             .small()
             .weak(),
         );
     } else {
         ui.label(
-            egui::RichText::new("Height and colour are roughness: blue is smooth, yellow rough.")
+            egui::RichText::new("Height and colour are the measure: blue is low, yellow high.")
                 .small()
                 .weak(),
         );
@@ -345,7 +369,7 @@ fn rough_controls(
     rough_selection(ui, rough, queue);
 
     ui.separator();
-    ui.label("Wells, smoothest first");
+    ui.label("Wells, lowest first");
     let shown = rough.shown_wells();
     if shown.is_empty() {
         ui.label(egui::RichText::new("No wells for this timbre.").weak());
@@ -371,6 +395,14 @@ fn rough_controls(
     if !rough.named.is_empty() {
         ui.separator();
         ui.label("Named chords (white rings)");
+        ui.label(
+            egui::RichText::new(
+                "R: roughness, low is smooth. H: harmonicity, high is harmonic. Each is a \
+                 percentage of its own range in this region.",
+            )
+            .small()
+            .weak(),
+        );
         for index in 0..rough.named.len() {
             let dot = &rough.named[index];
             let place = match dot.to_well {
@@ -378,8 +410,12 @@ fn rough_controls(
                 Some(d) => format!("{d:.2} st from a well"),
                 None => "no wells".to_string(),
             };
-            let label =
-                format!("{}   {:.0}%   {place}", dot.name, rough.share(dot.value) * 100.0);
+            let label = format!(
+                "{}   R {:.0}  H {:.0}   {place}",
+                dot.name,
+                dot.rough_share * 100.0,
+                dot.harm_share * 100.0
+            );
             let selected = rough.selected == Some(Picked::Named(index));
             if ui.selectable_label(selected, label).clicked() {
                 rough.selected = Some(Picked::Named(index));
@@ -392,9 +428,12 @@ fn rough_controls(
     ui.separator();
     ui.label(
         egui::RichText::new(
-            "Roughness is the beating between overtones (Sethares' formula). It is not a \
-             ranking of chords: it favours wide spacing. One voice is held at middle C; the \
-             axes are the other voices, in semitones above it, low to high.",
+            "Roughness is the beating between overtones (Sethares' formula); it favours wide \
+             spacing. Harmonicity is how strongly the overtones point at one fundamental \
+             (Harrison and Pearce's model); it ignores register. Both are models of hearing, \
+             not rankings of chords. The mix between them is this program's own: each is \
+             rescaled to its own range first, and another rescaling would move the wells. One \
+             voice is held at middle C; the axes are the other voices, in semitones above it.",
         )
         .small()
         .weak(),
@@ -417,6 +456,15 @@ fn well_ratios(well: &roughness::Well) -> String {
         .join("  ")
 }
 
+/// Both measures for one chord, each as a share of its own range.
+fn both_measures(ui: &mut egui::Ui, (rough_share, harm_share): (f32, f32)) {
+    ui.label(format!(
+        "Roughness {:.0}% (low is smooth), harmonicity {:.0}% (high is harmonic)",
+        rough_share * 100.0,
+        harm_share * 100.0
+    ));
+}
+
 /// Details of the selected well or chord.
 fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue) {
     let Some(picked) = rough.selected else {
@@ -434,7 +482,7 @@ fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue)
                     offset * 100.0
                 ));
             }
-            ui.label(format!("Roughness {:.0}% of this field's range", rough.share(well.value) * 100.0));
+            both_measures(ui, rough.shares(&well.semis));
             if let Some((chord, moved)) = rough.nearest_chord(well) {
                 ui.label(format!(
                     "Nearest piano chord: {}, {moved:.2} semitones of movement away",
@@ -448,7 +496,7 @@ fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue)
             for semis in &dot.semis {
                 ui.label(format!("{semis:.2} semitones above C"));
             }
-            ui.label(format!("Roughness {:.0}% of this field's range", rough.share(dot.value) * 100.0));
+            both_measures(ui, (dot.rough_share, dot.harm_share));
             match dot.to_well {
                 Some(d) if d <= IN_WELL => ui.label("It sits in a well."),
                 Some(d) => ui.label(format!(
@@ -462,7 +510,7 @@ fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue)
             let notes: Vec<&str> = chord.pitches.iter().map(|p| theory::note_name(*p)).collect();
             ui.label(egui::RichText::new(theory::name_chord(&chord.pitches)).strong());
             ui.label(notes.join("  "));
-            ui.label(format!("Roughness {:.0}% of this field's range", rough.share(chord.value) * 100.0));
+            both_measures(ui, (chord.rough_share, chord.harm_share));
         }
     }
     if ui.button("Play again").clicked() {
@@ -595,8 +643,8 @@ fn scale_strip(
     let notes = marked.iter().filter(|d| d.semis < roughness::SPAN - 0.01).count();
     ui.label(
         egui::RichText::new(format!(
-            "Scale: {notes} notes. Dips are where one more voice beats least against these \
-             chords; a pink dot is a dip at least the depth cut times as deep as the deepest. \
+            "Scale: {notes} notes. Dips are where one more voice costs least against these \
+             chords, by the measure chosen; a pink dot is a dip at least the depth cut times as deep as the deepest. \
              Labels give the nearest piano note and the offset in cents. Click a dot to hear it. \
              Gold ticks are the chords' notes (faint: sounding above this octave)."
         ))

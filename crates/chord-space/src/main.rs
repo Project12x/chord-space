@@ -26,7 +26,12 @@ fn main() {
     view.slice = options.slice.filter(|_| view.n >= 4);
     view.colour_by = options.colour_by;
     view.mode = options.mode;
-    let rough = rough::RoughState::new(&options.timbre, options.partials, options.level);
+    let rough = rough::RoughState::new(
+        &options.timbre,
+        options.partials,
+        options.level,
+        options.blend,
+    );
 
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.055, 0.06, 0.07)))

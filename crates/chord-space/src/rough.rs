@@ -6,7 +6,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use chord_math::roughness::{self, Dip, Field, Timbre, Well};
+use chord_math::harmonicity::Harmonicity;
+use chord_math::roughness::{self, Dip, Field, Timbre, Well, mixed_cost};
 use chord_math::theory;
 
 use crate::audio::{Play, PlayQueue};
@@ -24,6 +25,8 @@ const SURFACE_HEIGHT: f32 = 5.0;
 /// Not used by the roughness ramp or by any chord type.
 const WELL_COLOUR: Color = Color::srgb(1.0, 0.30, 0.72);
 const NAMED_COLOUR: Color = Color::srgb(0.96, 0.96, 0.92);
+/// Wells slid off the grid to their exact place; the rest stay on the grid.
+const REFINED_WELLS: usize = 240;
 /// Most well markers drawn at once, smoothest first.
 const MAX_WELL_MARKERS: usize = 60;
 /// How close (in pixels) a click must be to pick something.
@@ -70,7 +73,10 @@ pub struct NamedDot {
     pub name: &'static str,
     /// The free voices, in semitones above the held voice.
     pub semis: Vec<f64>,
-    pub value: f64,
+    /// Roughness as a share of its range in the region (low is smooth).
+    pub rough_share: f32,
+    /// Harmonicity as a share of its range in the region (high is harmonic).
+    pub harm_share: f32,
     pub position: Vec3,
     /// Total voice movement, in semitones, to the nearest well.
     pub to_well: Option<f64>,
@@ -89,7 +95,8 @@ pub enum TimbreKind {
 /// A 12-note chord inside the region.
 pub struct ChordDot {
     pub pitches: Vec<i32>,
-    pub value: f64,
+    pub rough_share: f32,
+    pub harm_share: f32,
     pub position: Vec3,
 }
 
@@ -104,7 +111,14 @@ pub struct RoughState {
     pub level: f32,
     pub hide_doublings: bool,
     pub cut: f32,
+    /// The measure: 0 is roughness alone, 1 harmonicity alone, between is
+    /// this program's own mix of the two.
+    pub blend: f32,
+    /// The field on show: the mix of the two below.
     pub field: Option<Field>,
+    rough_field: Option<Field>,
+    harm_field: Option<Field>,
+    harmonicity: Option<Harmonicity>,
     pub wells: Vec<Well>,
     /// Scene position of each well.
     pub well_positions: Vec<Vec3>,
@@ -115,12 +129,14 @@ pub struct RoughState {
     pub selected: Option<Picked>,
     pub strip: Strip,
     /// The text and timbre the strip was last computed for.
-    strip_for: Option<(String, Timbre)>,
+    strip_for: Option<(String, Timbre, f32)>,
     pub scale_playback: Option<ScalePlayback>,
     /// Said once when the mode had to change the voice count.
     pub notice: Option<String>,
     /// The field must be recomputed (timbre or voice count changed).
     pub dirty: bool,
+    /// The two measures must be mixed again (blend changed).
+    pub remix: bool,
     /// The 4-voice cloud must be redrawn (level changed).
     pub restyle: bool,
     /// The well markers must be respawned.
@@ -129,7 +145,12 @@ pub struct RoughState {
 }
 
 impl RoughState {
-    pub fn new(kind: &str, partials: Option<usize>, level: Option<f32>) -> Self {
+    pub fn new(
+        kind: &str,
+        partials: Option<usize>,
+        level: Option<f32>,
+        blend: Option<f32>,
+    ) -> Self {
         Self {
             kind: match kind {
                 "odd" => TimbreKind::Odd,
@@ -142,7 +163,11 @@ impl RoughState {
             level: level.unwrap_or(0.10).clamp(0.0, 1.0),
             hide_doublings: true,
             cut: 0.15,
+            blend: blend.filter(|b| b.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
             field: None,
+            rough_field: None,
+            harm_field: None,
+            harmonicity: None,
             wells: Vec::new(),
             well_positions: Vec::new(),
             chords: Vec::new(),
@@ -154,6 +179,7 @@ impl RoughState {
             scale_playback: None,
             notice: None,
             dirty: true,
+            remix: true,
             restyle: true,
             remark: true,
             built_n: 0,
@@ -183,13 +209,21 @@ impl RoughState {
         self.scale_playback = None;
         self.strip = if parsed.errors.is_empty() {
             let notes = roughness::stack(&parsed.chords);
-            let curve = roughness::probe(&timbre, &notes, PROBE_STEPS);
+            let rough = roughness::probe(&timbre, &notes, PROBE_STEPS);
+            // Harmonicity scores the extra voice together with the whole
+            // stack; it is skipped while the measure is roughness alone.
+            let harmonic = if self.blend > 0.0 {
+                Harmonicity::new(&timbre).probe(&notes, PROBE_STEPS)
+            } else {
+                Vec::new()
+            };
+            let curve = mix_curves(&rough, &harmonic, self.blend);
             let dips = roughness::dips(&curve);
             Strip { notes, curve, dips, errors: Vec::new() }
         } else {
             Strip { errors: parsed.errors, ..Strip::default() }
         };
-        self.strip_for = Some((text.to_string(), timbre));
+        self.strip_for = Some((text.to_string(), timbre, self.blend));
     }
 
     /// The dips that count as scale notes: at least `cut` times as deep as
@@ -247,9 +281,21 @@ impl RoughState {
         }
     }
 
-    /// Roughness of a value as a share of the field's range, 0 to 1.
+    /// A value of the field on show as a share of its range, 0 to 1.
     pub fn share(&self, value: f64) -> f32 {
         self.field.as_ref().map_or(0.0, |f| f.normalised(value))
+    }
+
+    /// Roughness share (low is smooth) and harmonicity share (high is
+    /// harmonic) of a chord given by its free voices, each taken over that
+    /// measure's own range in the region.
+    pub fn shares(&self, free_semis: &[f64]) -> (f32, f32) {
+        let (Some(rough), Some(harmonic), Some(model)) =
+            (&self.rough_field, &self.harm_field, &self.harmonicity)
+        else {
+            return (0.0, 0.0);
+        };
+        shares_of(&self.timbre(), rough, harmonic, model, free_semis)
     }
 
     /// The 12-note chord nearest a well, and the total movement in semitones
@@ -268,6 +314,47 @@ impl RoughState {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
+}
+
+fn shares_of(
+    timbre: &Timbre,
+    rough: &Field,
+    harmonic: &Field,
+    model: &Harmonicity,
+    free_semis: &[f64],
+) -> (f32, f32) {
+    let all: Vec<f64> = std::iter::once(0.0).chain(free_semis.iter().copied()).collect();
+    (
+        rough.normalised(roughness::chord(timbre, &all)),
+        harmonic.normalised(model.field_value(free_semis)),
+    )
+}
+
+/// Rescale each curve to its own range and mix them as the fields are
+/// mixed. With no harmonicity curve the result is the rescaled roughness.
+fn mix_curves(rough: &[(f64, f64)], harmonic: &[(f64, f64)], blend: f32) -> Vec<(f64, f64)> {
+    let share = |curve: &[(f64, f64)]| -> Vec<f32> {
+        let low = curve.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let high = curve.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+        let range = high - low;
+        curve
+            .iter()
+            .map(|p| if range > 1e-12 { ((p.1 - low) / range) as f32 } else { 0.0 })
+            .collect()
+    };
+    let rough_share = share(rough);
+    let harm_share = share(harmonic);
+    rough
+        .iter()
+        .enumerate()
+        .map(|(i, (semis, _))| {
+            let cost = match harm_share.get(i) {
+                Some(h) => mixed_cost(rough_share[i], *h, blend),
+                None => rough_share[i],
+            };
+            (*semis, cost as f64)
+        })
+        .collect()
 }
 
 /// Everything this mode spawns, so leaving it can clear the scene.
@@ -436,7 +523,12 @@ fn chord_dots(field: &Field) -> Vec<ChordDot> {
         let semis: Vec<f64> = free.iter().map(|s| *s as f64).collect();
         let pitches: Vec<i32> =
             std::iter::once(60).chain(free.iter().map(|s| 60 + *s as i32)).collect();
-        dots.push(ChordDot { pitches, value, position: position(n, &semis, field.normalised(value)) });
+        dots.push(ChordDot {
+            pitches,
+            rough_share: 0.0,
+            harm_share: 0.0,
+            position: position(n, &semis, field.normalised(value)),
+        });
         // Next rising combination.
         let mut k = free.len();
         loop {
@@ -498,6 +590,9 @@ pub fn switch_mode(
                 commands.entity(entity).despawn();
             }
             rough.field = None;
+            rough.rough_field = None;
+            rough.harm_field = None;
+            rough.harmonicity = None;
             if !first_frame {
                 view.needs_rebuild = true;
             }
@@ -520,10 +615,20 @@ pub fn rebuild(
         rough.dirty = true;
         view.needs_reframe = true;
     }
-    if !rough.dirty {
+    if !rough.dirty && !rough.remix {
         return;
     }
+    let timbre = rough.timbre();
+    if rough.dirty || rough.rough_field.is_none() {
+        // Timbre or voice count changed: both measures are recomputed. A
+        // change of blend alone only mixes them again.
+        let model = Harmonicity::new(&timbre);
+        rough.rough_field = Some(roughness::field(&timbre, n, grid_step(n)));
+        rough.harm_field = Some(model.field(n, grid_step(n)));
+        rough.harmonicity = Some(model);
+    }
     rough.dirty = false;
+    rough.remix = false;
     rough.restyle = true;
     rough.remark = true;
     rough.built_n = n;
@@ -532,10 +637,26 @@ pub fn rebuild(
         commands.entity(entity).despawn();
     }
 
-    let timbre = rough.timbre();
-    let field = roughness::field(&timbre, n, grid_step(n));
+    let (Some(rough_field), Some(harm_field), Some(model)) =
+        (rough.rough_field.take(), rough.harm_field.take(), rough.harmonicity.take())
+    else {
+        return;
+    };
+    let blend = rough.blend;
+    let field = Field::mix(&rough_field, &harm_field, blend);
+    let shares = |semis: &[f64]| shares_of(&timbre, &rough_field, &harm_field, &model, semis);
+    // The mixed cost between grid points, on the same footing as the grid.
+    let cost = |semis: &[f64]| {
+        let (r, h) = shares(semis);
+        mixed_cost(r, h, blend) as f64
+    };
     rough.chords = chord_dots(&field);
-    rough.wells = roughness::wells(&timbre, &field);
+    for dot in &mut rough.chords {
+        let semis: Vec<f64> =
+            dot.pitches[1..].iter().map(|p| *p as f64 - roughness::HELD_MIDI).collect();
+        (dot.rough_share, dot.harm_share) = shares(&semis);
+    }
+    rough.wells = roughness::wells_with(&field, REFINED_WELLS, cost);
     rough.well_positions = rough
         .wells
         .iter()
@@ -546,15 +667,15 @@ pub fn rebuild(
     rough.named = roughness::named_chords(n)
         .into_iter()
         .map(|(name, semis)| {
-            let all: Vec<f64> = std::iter::once(0.0).chain(semis.iter().copied()).collect();
-            let value = roughness::chord(&timbre, &all);
+            let (rough_share, harm_share) = shares(&semis);
+            let value = cost(&semis);
             let to_well = rough
                 .wells
                 .iter()
                 .map(|w| w.semis.iter().zip(&semis).map(|(a, b)| (a - b).abs()).sum::<f64>())
                 .min_by(f64::total_cmp);
             let position = position(n, &semis, field.normalised(value)) + lift;
-            NamedDot { name, semis, value, position, to_well }
+            NamedDot { name, semis, rough_share, harm_share, position, to_well }
         })
         .collect();
     rough.curve = if n == 2 {
@@ -596,6 +717,9 @@ pub fn rebuild(
         ));
     }
     rough.field = Some(field);
+    rough.rough_field = Some(rough_field);
+    rough.harm_field = Some(harm_field);
+    rough.harmonicity = Some(model);
 }
 
 fn field_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
@@ -614,7 +738,9 @@ pub fn sync_strip(view: Res<ViewState>, mut rough: ResMut<RoughState>) {
     let fresh = rough
         .strip_for
         .as_ref()
-        .is_some_and(|(text, timbre)| *text == view.progression_text && *timbre == current);
+        .is_some_and(|(text, timbre, blend)| {
+            *text == view.progression_text && *timbre == current && *blend == rough.blend
+        });
     if !fresh {
         rough.restrip(&view.progression_text);
     }
@@ -806,7 +932,7 @@ mod tests {
 
     #[test]
     fn strip_follows_the_chord_text() {
-        let mut rough = RoughState::new("harmonic", None, None);
+        let mut rough = RoughState::new("harmonic", None, None, None);
         rough.restrip("C");
         assert_eq!(rough.strip.notes, vec![0.0, 4.0, 7.0]);
         assert!(rough.strip.errors.is_empty());
@@ -832,8 +958,46 @@ mod tests {
     }
 
     #[test]
+    fn strip_follows_the_blend() {
+        let mut rough = RoughState::new("harmonic", None, None, None);
+        rough.restrip("C");
+        let plain: Vec<f64> = rough.strip.dips.iter().map(|d| d.semis).collect();
+        assert!(rough.strip.curve.iter().all(|p| (0.0..=1.0).contains(&p.1)));
+
+        rough.blend = 1.0;
+        rough.restrip("C");
+        assert_eq!(rough.strip.curve.len(), PROBE_STEPS + 1);
+        assert!(rough.strip.errors.is_empty());
+        assert!(rough.strip.curve.iter().all(|p| p.1.is_finite() && (0.0..=1.0).contains(&p.1)));
+        // Harmonicity alone gives a different curve from roughness alone.
+        let harmonic: Vec<f64> = rough.strip.dips.iter().map(|d| d.semis).collect();
+        assert_ne!(plain, harmonic);
+        // The fifth above C fits the chord's one fundamental: a dip either way.
+        assert!(rough.strip.dips.iter().any(|d| (d.semis - 7.0).abs() < 0.1));
+
+        rough.blend = 0.5;
+        rough.restrip("Xq");
+        assert!(rough.strip.curve.is_empty() && rough.strip.errors.len() == 1);
+        rough.restrip("");
+        assert!(rough.strip.curve.is_empty() && rough.strip.errors.is_empty());
+    }
+
+    #[test]
+    fn curves_mix_like_fields() {
+        let rough = [(0.0, 2.0), (1.0, 4.0), (2.0, 3.0)];
+        let harmonic = [(0.0, 10.0), (1.0, 30.0), (2.0, 20.0)];
+        let ends = |blend| mix_curves(&rough, &harmonic, blend).iter().map(|p| p.1).collect::<Vec<_>>();
+        assert_eq!(ends(0.0), vec![0.0, 1.0, 0.5]);
+        assert_eq!(ends(1.0), vec![1.0, 0.0, 0.5]);
+        assert_eq!(mix_curves(&rough, &[], 0.7).iter().map(|p| p.1).collect::<Vec<_>>(), vec![0.0, 1.0, 0.5]);
+        // A flat curve has no range: it mixes to zero, not NaN.
+        let flat = [(0.0, 5.0), (1.0, 5.0)];
+        assert!(mix_curves(&flat, &flat, 0.5).iter().all(|p| p.1.is_finite()));
+    }
+
+    #[test]
     fn chords_keep_their_own_size_in_the_strip() {
-        let mut rough = RoughState::new("harmonic", None, None);
+        let mut rough = RoughState::new("harmonic", None, None, None);
         rough.restrip("C Cmaj7");
         assert_eq!(rough.strip.notes, vec![0.0, 4.0, 7.0, 11.0]);
     }

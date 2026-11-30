@@ -1,6 +1,13 @@
 # Harmonicity and the blend: design
 
-Date: 2026-11-29. Status: awaiting owner approval. Size: a medium addition
+Date: 2026-11-29. Status: approved by the owner 2026-11-29 and built the same day.
+
+Found while building: the published code moves each overtone to the nearest
+whole cent. Doing the same reproduces the published values to five decimal
+places; with exact overtone places, which the viewer uses, they shift by
+about 0.004 (0.9415 and 0.7252). Changed while building (my calls): only
+the 240 lowest wells are slid to their exact place, the rest stay on the
+grid; fields are sampled at 400 template positions, not 1200. Size: a medium addition
 to Roughness mode, so this is a short design.
 
 ## Intent

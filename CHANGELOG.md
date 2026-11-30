@@ -112,5 +112,16 @@ All notable changes to this project are documented here. The format follows
 - Fields are now plain grids that any measure can fill, two fields can be
   mixed into one cost, and wells can be found on any field. The maths crate
   is compiled optimised in development builds.
+- Measure control in Roughness mode: a slider from roughness to
+  harmonicity, with buttons for the two ends and the middle. The curve,
+  surface, cloud, wells, named-chord rings and scale strip all follow it,
+  and the named-chord list and selection read-out always show both
+  numbers. The two ends are the published measures; the mix between is
+  this program's own, with each measure rescaled to its own range first,
+  and the panel says so. Changing the blend mixes the two stored fields
+  again without recomputing them. Only the 240 lowest wells are slid to
+  their exact place; the rest stay on the grid, because sliding every
+  minimum of a 4-voice field took several seconds. The panel scrolls in
+  this mode, since it no longer fits the window.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

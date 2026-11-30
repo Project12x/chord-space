@@ -164,6 +164,8 @@ pub struct Options {
     pub timbre: String,
     pub partials: Option<usize>,
     pub level: Option<f32>,
+    /// Roughness mode: 0 roughness, 1 harmonicity, between a mix.
+    pub blend: Option<f32>,
 }
 
 impl Options {
@@ -182,6 +184,7 @@ impl Options {
             timbre: "harmonic".to_string(),
             partials: None,
             level: None,
+            blend: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(flag) = args.next() {
@@ -210,6 +213,7 @@ impl Options {
                 "--timbre" => options.timbre = value(),
                 "--partials" => options.partials = value().parse().ok(),
                 "--level" => options.level = value().parse().ok(),
+                "--blend" => options.blend = value().parse().ok(),
                 other => eprintln!("ignoring unknown option {other}"),
             }
         }

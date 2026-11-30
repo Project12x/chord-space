@@ -31,8 +31,8 @@ pub const BLUR_CENTS: f64 = 6.83;
 /// Positions of the template round the circle in the published model.
 pub const POSITIONS: usize = 1200;
 /// Positions used when filling a whole field: enough to resolve the blur,
-/// at half the cost.
-const FIELD_POSITIONS: usize = 600;
+/// at a third of the cost.
+const FIELD_POSITIONS: usize = 400;
 const CIRCLE: f64 = 1200.0;
 /// Entries per cent in the overlap table.
 const TABLE_PER_CENT: f64 = 4.0;
@@ -303,13 +303,27 @@ mod tests {
     }
 
     #[test]
+    fn unrefined_wells_stay_on_the_grid() {
+        let t = Timbre::harmonic(7, 0.88);
+        let rough = roughness::field(&t, 2, 0.05);
+        let exact = |s: &[f64]| roughness::chord(&t, &[0.0, s[0]]);
+        let all = roughness::wells_with(&rough, usize::MAX, exact);
+        let few = roughness::wells_with(&rough, 2, exact);
+        // The same wells are found; only the lowest two are slid off the grid.
+        assert_eq!(all.len(), few.len());
+        let on_grid = |x: f64| ((x / rough.step).round() * rough.step - x).abs() < 1e-9;
+        assert!(few.iter().filter(|w| !on_grid(w.semis[0])).count() <= 2);
+        assert!(few.windows(2).all(|w| w[0].value <= w[1].value));
+    }
+
+    #[test]
     fn mixed_wells_at_zero_are_the_roughness_wells() {
         let t = Timbre::harmonic(7, 0.88);
         let rough = roughness::field(&t, 2, 0.05);
         let harmonic = Harmonicity::new(&t).field(2, 0.05);
         let mixed = Field::mix(&rough, &harmonic, 0.0);
         let plain = roughness::wells(&t, &rough);
-        let from_mix = roughness::wells_with(&mixed, |s| {
+        let from_mix = roughness::wells_with(&mixed, usize::MAX, |s| {
             rough.normalised(roughness::chord(&t, &[0.0, s[0]])) as f64
         });
         assert_eq!(plain.len(), from_mix.len());

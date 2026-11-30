@@ -59,6 +59,16 @@ picture of the same space: how rough each chord sounds for a chosen timbre.
   Click one to hear it with the chosen timbre and to read each interval,
   its nearest simple ratio and the offset in cents. The coloured dots are
   the piano chords, which mostly sit beside the wells, not in them.
+- **Measure** blends roughness with a second measure, harmonicity: how
+  strongly a chord's overtones, taken together, point at one fundamental
+  (Harrison and Pearce's model, built on Milne's; implemented afresh from
+  the logic of their MIT-licensed R packages `har18` and `hrep`, copyright
+  2018 Peter M. C. Harrison, and checked against their published values).
+  Harmonicity scores the chord as a whole and ignores register; roughness
+  is a sum over pairs of voices and depends on register. The slider's two
+  ends are those published measures. The mix between them is this
+  program's own: each measure is rescaled to its own range before adding,
+  and a different rescaling would move the mixed wells.
 - **Named chords** (white rings, listed in the panel): a few chords known
   by ratio, such as 4:5:6 and 4:5:6:7, and piano chords for comparison,
   each with its roughness and its distance from the nearest well.
@@ -68,14 +78,16 @@ picture of the same space: how rough each chord sounds for a chosen timbre.
   the curve is the roughness one more voice would feel across the octave.
   Marked dips are the scale; "depth cut" sets how deep a dip must be.
 
-What it does not claim: roughness is not a ranking of chords. It favours
-wide spacing, so the major triad is a well but not the deepest. And in the
+What it does not claim: both measures are models of hearing, not of
+physics, and neither is a ranking of chords. Roughness favours wide
+spacing, so the major triad is a well but not the deepest; harmonicity
+favours stacked fifths and fourths over the major triad. And in the
 scale strip, when the extra voice lands exactly on a note already sounding
 in that octave, their matching overtones stop beating, so the chords' own
 notes there are always dips.
 
 Extra flags for screenshots: `--mode roughness`, `--timbre
-harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`.
+harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`, `--blend <0-1>`.
 
 ## Layout
 
@@ -91,7 +103,9 @@ harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`.
   pending: this project has no gallery configured yet. That includes the
   Roughness pictures added 2026-11-29: `rough-n2.png`, `rough-n3.png`,
   `rough-n4.png` (level 0.04), `rough-stretched.png` (stretched timbre),
-  `rough-named-n3.png` and `rough-named-n4.png` (named chords listed).
+  `rough-named-n3.png` and `rough-named-n4.png` (named chords listed),
+  `blend-n3-half.png`, `blend-n3-harmonicity.png` and `blend-n4-half.png`
+  (the Measure slider at 0.5, 1 and 0.5).
 
 ## Not in this version
 
