@@ -1,6 +1,6 @@
 # Roughness landscape: design
 
-Date: 2026-11-29. Status: awaiting owner approval.
+Date: 2026-11-29. Status: approved by the owner 2026-11-29; not built.
 
 ## Intent
 
