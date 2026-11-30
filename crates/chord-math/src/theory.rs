@@ -168,9 +168,45 @@ pub struct Progression {
     pub errors: Vec<String>,
 }
 
+/// Parse one chord at its own size: the smallest voice count from 2 to 6
+/// that fits it, so nothing is padded.
+pub fn parse_chord_any(token: &str) -> Result<Vec<i32>, String> {
+    let mut result = parse_chord(token, 2);
+    for n in 3..=6 {
+        if result.is_ok() {
+            break;
+        }
+        result = parse_chord(token, n);
+    }
+    result
+}
+
+/// Like `parse_progression`, but each chord keeps its own size.
+pub fn parse_progression_any(text: &str) -> Progression {
+    let mut out = Progression::default();
+    for token in split_tokens(text) {
+        match parse_chord_any(&token) {
+            Ok(pitches) => out.chords.push(pitches),
+            Err(message) => out.errors.push(message),
+        }
+    }
+    out
+}
+
 /// Parse chords separated by spaces, commas or bar lines. Unreadable chords
 /// are reported in `errors` and skipped.
 pub fn parse_progression(text: &str, n: usize) -> Progression {
+    let mut out = Progression::default();
+    for token in split_tokens(text) {
+        match parse_chord(&token, n) {
+            Ok(pitches) => out.chords.push(pitches),
+            Err(message) => out.errors.push(message),
+        }
+    }
+    out
+}
+
+fn split_tokens(text: &str) -> Vec<String> {
     let mut tokens: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut in_brackets = false;
@@ -192,19 +228,22 @@ pub fn parse_progression(text: &str, n: usize) -> Progression {
     if !current.is_empty() {
         tokens.push(current);
     }
-
-    let mut out = Progression::default();
-    for token in tokens {
-        match parse_chord(&token, n) {
-            Ok(pitches) => out.chords.push(pitches),
-            Err(message) => out.errors.push(message),
-        }
-    }
-    out
+    tokens
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chords_parse_at_their_own_size() {
+        assert_eq!(parse_chord_any("C").unwrap(), vec![60, 64, 67]);
+        assert_eq!(parse_chord_any("Cmaj7").unwrap().len(), 4);
+        assert_eq!(parse_chord_any("[C G]").unwrap(), vec![60, 67]);
+        assert_eq!(parse_chord_any("Xq").unwrap_err(), "can't read \"Xq\"");
+        let r = parse_progression_any("C Dm7, Xq | [C G]");
+        assert_eq!(r.chords.iter().map(Vec::len).collect::<Vec<_>>(), vec![3, 4, 2]);
+        assert_eq!(r.errors.len(), 1);
+    }
+
     use super::*;
 
     #[test]

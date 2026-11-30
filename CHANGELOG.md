@@ -44,5 +44,14 @@ All notable changes to this project are documented here. The format follows
   scalar field of roughness over voice space. The formula's constants were
   read from Sethares' published code; a throwaway picture confirmed the
   wells land on the simple ratios before anything was designed.
+- `chord-math::roughness`: roughness of any set of notes for a chosen
+  timbre (Sethares' formula, implemented afresh from the published
+  constants), the field over 2 to 4 voices with one held at middle C, its
+  wells, and the curve a further voice feels against stacked chords with its
+  dips. A chord's roughness is the sum over its pairs of voices, so every
+  voice count is built from one two-voice table. Checked by swapping the
+  formula's two exponent constants: four tests failed, then passed again
+  once restored. Chords can now be parsed at their own size
+  (`parse_chord_any`) so a triad is not padded to the view's voice count.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
