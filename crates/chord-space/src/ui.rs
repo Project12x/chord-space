@@ -6,7 +6,7 @@ use chord_math::{roughness, space, theory};
 
 use crate::audio::{Play, PlayQueue};
 use crate::path::ProgressionState;
-use crate::rough::{MAX_VOICES, Picked, RoughState, TimbreKind};
+use crate::rough::{IN_WELL, MAX_VOICES, Picked, RoughState, TimbreKind};
 use crate::state::{ColourBy, Mode, Points, UiHover, ViewState, sounding_pitches};
 
 /// Plain-language name of a basis coordinate.
@@ -350,7 +350,7 @@ fn rough_controls(
     if shown.is_empty() {
         ui.label(egui::RichText::new("No wells for this timbre.").weak());
     }
-    for &index in shown.iter().take(12) {
+    for &index in shown.iter().take(8) {
         let well = &rough.wells[index];
         let label = format!("{}   {:.0}%", well_ratios(well), rough.share(well.value) * 100.0);
         let selected = rough.selected == Some(Picked::Well(index));
@@ -360,12 +360,33 @@ fn rough_controls(
             queue.0.push(play);
         }
     }
-    if shown.len() > 12 {
+    if shown.len() > 8 {
         ui.label(
-            egui::RichText::new(format!("{} more are marked in the view.", shown.len() - 12))
+            egui::RichText::new(format!("{} more are marked in the view.", shown.len() - 8))
                 .small()
                 .weak(),
         );
+    }
+
+    if !rough.named.is_empty() {
+        ui.separator();
+        ui.label("Named chords (white rings)");
+        for index in 0..rough.named.len() {
+            let dot = &rough.named[index];
+            let place = match dot.to_well {
+                Some(d) if d <= IN_WELL => "in a well".to_string(),
+                Some(d) => format!("{d:.2} st from a well"),
+                None => "no wells".to_string(),
+            };
+            let label =
+                format!("{}   {:.0}%   {place}", dot.name, rough.share(dot.value) * 100.0);
+            let selected = rough.selected == Some(Picked::Named(index));
+            if ui.selectable_label(selected, label).clicked() {
+                rough.selected = Some(Picked::Named(index));
+                let play = rough.play(rough.pitches_of(Picked::Named(index)), 1.8);
+                queue.0.push(play);
+            }
+        }
     }
 
     ui.separator();
@@ -399,7 +420,7 @@ fn well_ratios(well: &roughness::Well) -> String {
 /// Details of the selected well or chord.
 fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue) {
     let Some(picked) = rough.selected else {
-        ui.label(egui::RichText::new("Click a well (pink) or a chord to hear it.").weak());
+        ui.label(egui::RichText::new("Click a well (pink), a ring or a chord to hear it.").weak());
         return;
     };
     match picked {
@@ -420,6 +441,21 @@ fn rough_selection(ui: &mut egui::Ui, rough: &RoughState, queue: &mut PlayQueue)
                     theory::name_chord(&rough.chords[chord].pitches)
                 ));
             }
+        }
+        Picked::Named(index) => {
+            let Some(dot) = rough.named.get(index) else { return };
+            ui.label(egui::RichText::new(dot.name).strong());
+            for semis in &dot.semis {
+                ui.label(format!("{semis:.2} semitones above C"));
+            }
+            ui.label(format!("Roughness {:.0}% of this field's range", rough.share(dot.value) * 100.0));
+            match dot.to_well {
+                Some(d) if d <= IN_WELL => ui.label("It sits in a well."),
+                Some(d) => ui.label(format!(
+                    "The nearest well is {d:.2} semitones of voice movement away."
+                )),
+                None => ui.label("This timbre has no wells."),
+            };
         }
         Picked::Chord(index) => {
             let Some(chord) = rough.chords.get(index) else { return };

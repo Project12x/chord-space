@@ -334,6 +334,57 @@ pub fn nearest_ratio(semis: f64) -> (u32, u32, f64) {
     (best.0, best.1, semis - size(best))
 }
 
+/// A chord with a name, given either as whole-number frequency ratios from
+/// its lowest note or as piano notes in semitones above its lowest note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Named {
+    pub name: &'static str,
+    pub ratios: &'static [u32],
+    pub piano: &'static [f64],
+}
+
+/// Named chords to mark on the landscape. The names and ratios are from the
+/// owner's "Named Chords and Consonance Models: Master List" (2026-11-29),
+/// which is recalled from memory and unchecked; the piano triads and
+/// sevenths are added for comparison. A label, not a source.
+pub const NAMED: &[Named] = &[
+    Named { name: "Open fifth 2:3:4", ratios: &[2, 3, 4], piano: &[] },
+    Named { name: "Just major triad 4:5:6", ratios: &[4, 5, 6], piano: &[] },
+    Named { name: "Just minor triad 10:12:15", ratios: &[10, 12, 15], piano: &[] },
+    Named { name: "Barbados triad 10:13:15", ratios: &[10, 13, 15], piano: &[] },
+    Named { name: "Bohlen-Pierce triad 3:5:7", ratios: &[3, 5, 7], piano: &[] },
+    Named { name: "Harmonic seventh 4:5:6:7", ratios: &[4, 5, 6, 7], piano: &[] },
+    Named { name: "Naturklang 1:2:3:4:5", ratios: &[1, 2, 3, 4, 5], piano: &[] },
+    Named { name: "Harmonic ninth 4:5:6:7:9", ratios: &[4, 5, 6, 7, 9], piano: &[] },
+    Named { name: "Piano major triad", ratios: &[], piano: &[4.0, 7.0] },
+    Named { name: "Piano minor triad", ratios: &[], piano: &[3.0, 7.0] },
+    Named { name: "Piano augmented triad", ratios: &[], piano: &[4.0, 8.0] },
+    Named { name: "Piano dominant seventh", ratios: &[], piano: &[4.0, 7.0, 10.0] },
+    Named { name: "Piano diminished seventh", ratios: &[], piano: &[3.0, 6.0, 9.0] },
+    Named { name: "Mu chord C D E G", ratios: &[], piano: &[2.0, 4.0, 7.0] },
+    Named { name: "Dream chord G C C# D", ratios: &[], piano: &[5.0, 6.0, 7.0] },
+];
+
+/// The named chords with `n` voices that fit the region (all notes within
+/// the octave above the lowest), as the free voices' pitches in semitones.
+pub fn named_chords(n: usize) -> Vec<(&'static str, Vec<f64>)> {
+    NAMED
+        .iter()
+        .filter_map(|chord| {
+            let semis: Vec<f64> = match chord.ratios.split_first() {
+                Some((lowest, rest)) => {
+                    rest.iter().map(|r| 12.0 * (*r as f64 / *lowest as f64).log2()).collect()
+                }
+                None => chord.piano.to_vec(),
+            };
+            let fits = semis.len() + 1 == n
+                && semis.iter().all(|s| (0.0..=SPAN + 1e-9).contains(s))
+                && semis.windows(2).all(|w| w[0] <= w[1]);
+            fits.then_some((chord.name, semis))
+        })
+        .collect()
+}
+
 /// The roughness one more voice would feel against `notes` as it sweeps the
 /// octave above the held pitch: `steps + 1` points of (pitch, roughness).
 /// The notes' roughness with each other is left out; it does not change as
@@ -535,6 +586,27 @@ mod tests {
         assert!((stretched.ratios[1] - 2.1).abs() < 1e-12);
         assert!((stretched.ratios[3] - 4.41).abs() < 1e-9);
         assert_eq!(Timbre::stretched(3, 1.0, 2.0).ratios[2], 2f64.powf(3f64.log2()));
+    }
+
+    #[test]
+    fn named_chords_fit_the_region() {
+        let triads = named_chords(3);
+        let just = triads.iter().find(|c| c.0 == "Just major triad 4:5:6").expect("4:5:6");
+        assert!((just.1[0] - ratio(5.0, 4.0)).abs() < 1e-9);
+        assert!((just.1[1] - ratio(3.0, 2.0)).abs() < 1e-9);
+        // 3:5:7 spans more than an octave, so it is left out.
+        assert!(triads.iter().all(|c| !c.0.starts_with("Bohlen")));
+        assert!(triads.iter().any(|c| c.0 == "Piano augmented triad" && c.1 == vec![4.0, 8.0]));
+        let sevenths = named_chords(4);
+        assert!(sevenths.iter().any(|c| c.0 == "Harmonic seventh 4:5:6:7"));
+        for n in 2..=6 {
+            for (name, semis) in named_chords(n) {
+                assert_eq!(semis.len(), n - 1, "{name}");
+                assert!(semis.iter().all(|s| (0.0..=12.0 + 1e-9).contains(s)), "{name}");
+            }
+        }
+        // The five-note chords reach past the octave, so nothing has 5 voices.
+        assert!(named_chords(5).is_empty());
     }
 
     #[test]

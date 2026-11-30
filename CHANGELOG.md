@@ -86,5 +86,13 @@ All notable changes to this project are documented here. The format follows
   that sound above the strip's octave are drawn faint, since they need not
   have a dip; level 0 no longer builds an empty mesh; the wording of the
   scale strip's known limit was corrected.
+- Named chords in Roughness mode: white rings and a panel list for the
+  ratio chords and comparison piano chords from the owner's master list of
+  named chords (that list is recalled from memory and unchecked, so the
+  names are labels only). Each shows its roughness and whether it sits in a
+  well or how far from one. With the default timbre the just major and
+  minor triads and the harmonic seventh sit in wells; the piano major and
+  minor triads are 0.16 and 0.18 semitones of movement from one, the piano
+  augmented triad 0.41 and the diminished seventh 0.46.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

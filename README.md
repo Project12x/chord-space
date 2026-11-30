@@ -59,6 +59,9 @@ picture of the same space: how rough each chord sounds for a chosen timbre.
   Click one to hear it with the chosen timbre and to read each interval,
   its nearest simple ratio and the offset in cents. The coloured dots are
   the piano chords, which mostly sit beside the wells, not in them.
+- **Named chords** (white rings, listed in the panel): a few chords known
+  by ratio, such as 4:5:6 and 4:5:6:7, and piano chords for comparison,
+  each with its roughness and its distance from the nearest well.
 - **Timbre** changes the wells: harmonic, odd overtones only, or a
   stretched octave, with the number of overtones and their roll-off.
 - **Scale strip** (bottom left): the chords in the box sound together, and
@@ -87,7 +90,8 @@ harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`.
   `--progression`, `--angles`, `--colour transposition`. Gallery intake is
   pending: this project has no gallery configured yet. That includes the
   Roughness pictures added 2026-11-29: `rough-n2.png`, `rough-n3.png`,
-  `rough-n4.png` (level 0.04) and `rough-stretched.png` (stretched timbre).
+  `rough-n4.png` (level 0.04), `rough-stretched.png` (stretched timbre),
+  `rough-named-n3.png` and `rough-named-n4.png` (named chords listed).
 
 ## Not in this version
 

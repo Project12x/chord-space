@@ -23,6 +23,7 @@ const CURVE_HEIGHT: f32 = 6.0;
 const SURFACE_HEIGHT: f32 = 5.0;
 /// Not used by the roughness ramp or by any chord type.
 const WELL_COLOUR: Color = Color::srgb(1.0, 0.30, 0.72);
+const NAMED_COLOUR: Color = Color::srgb(0.96, 0.96, 0.92);
 /// Most well markers drawn at once, smoothest first.
 const MAX_WELL_MARKERS: usize = 60;
 /// How close (in pixels) a click must be to pick something.
@@ -60,7 +61,23 @@ pub enum Picked {
     Well(usize),
     /// Index into `RoughState::chords`.
     Chord(usize),
+    /// Index into `RoughState::named`.
+    Named(usize),
 }
+
+/// A named chord placed on the landscape.
+pub struct NamedDot {
+    pub name: &'static str,
+    /// The free voices, in semitones above the held voice.
+    pub semis: Vec<f64>,
+    pub value: f64,
+    pub position: Vec3,
+    /// Total voice movement, in semitones, to the nearest well.
+    pub to_well: Option<f64>,
+}
+
+/// A named chord this close to a well (semitones of movement) is in it.
+pub const IN_WELL: f64 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimbreKind {
@@ -92,6 +109,7 @@ pub struct RoughState {
     /// Scene position of each well.
     pub well_positions: Vec<Vec3>,
     pub chords: Vec<ChordDot>,
+    pub named: Vec<NamedDot>,
     /// 2 voices: the curve, ready to draw.
     pub curve: Vec<Vec3>,
     pub selected: Option<Picked>,
@@ -128,6 +146,7 @@ impl RoughState {
             wells: Vec::new(),
             well_positions: Vec::new(),
             chords: Vec::new(),
+            named: Vec::new(),
             curve: Vec::new(),
             selected: None,
             strip: Strip::default(),
@@ -220,6 +239,11 @@ impl RoughState {
                 .chords
                 .get(i)
                 .map_or(Vec::new(), |c| c.pitches.iter().map(|p| *p as f64).collect()),
+            Picked::Named(i) => self.named.get(i).map_or(Vec::new(), |c| {
+                std::iter::once(roughness::HELD_MIDI)
+                    .chain(c.semis.iter().map(|s| roughness::HELD_MIDI + s))
+                    .collect()
+            }),
         }
     }
 
@@ -518,6 +542,21 @@ pub fn rebuild(
         // On the surface, sit the marker on top of it instead of half inside.
         .map(|w| position(n, &w.semis, field.normalised(w.value)) + Vec3::Y * if n == 3 { 0.1 } else { 0.0 })
         .collect();
+    let lift = Vec3::Y * if n == 3 { 0.1 } else { 0.0 };
+    rough.named = roughness::named_chords(n)
+        .into_iter()
+        .map(|(name, semis)| {
+            let all: Vec<f64> = std::iter::once(0.0).chain(semis.iter().copied()).collect();
+            let value = roughness::chord(&timbre, &all);
+            let to_well = rough
+                .wells
+                .iter()
+                .map(|w| w.semis.iter().zip(&semis).map(|(a, b)| (a - b).abs()).sum::<f64>())
+                .min_by(f64::total_cmp);
+            let position = position(n, &semis, field.normalised(value)) + lift;
+            NamedDot { name, semis, value, position, to_well }
+        })
+        .collect();
     rough.curve = if n == 2 {
         field
             .samples
@@ -700,7 +739,12 @@ pub fn pick(
         .iter()
         .enumerate()
         .filter_map(|(i, c)| reach(c.position).map(|d| (Picked::Chord(i), d + 1.0)));
-    let best = wells.chain(chords).min_by(|a, b| a.1.total_cmp(&b.1));
+    let named = rough
+        .named
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| reach(c.position).map(|d| (Picked::Named(i), d + 0.5)));
+    let best = wells.chain(named).chain(chords).min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((picked, _)) = best {
         rough.selected = Some(picked);
         let play = rough.play(rough.pitches_of(picked), PICK_SECONDS);
@@ -715,8 +759,12 @@ pub fn draw(rough: Res<RoughState>, mut gizmos: Gizmos) {
     let selected = match rough.selected {
         Some(Picked::Well(i)) => rough.well_positions.get(i).copied(),
         Some(Picked::Chord(i)) => rough.chords.get(i).map(|c| c.position),
+        Some(Picked::Named(i)) => rough.named.get(i).map(|c| c.position),
         None => None,
     };
+    for dot in &rough.named {
+        gizmos.sphere(dot.position, 0.3, NAMED_COLOUR);
+    }
     if let Some(at) = selected {
         gizmos.sphere(at, 0.5, Color::WHITE);
     }
