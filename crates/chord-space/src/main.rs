@@ -3,6 +3,7 @@
 mod audio;
 mod path;
 mod points;
+mod rough;
 mod state;
 mod ui;
 
@@ -14,7 +15,7 @@ use bevy::window::WindowResolution;
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 
-use state::{Options, Points, UiHover, ViewState};
+use state::{Mode, Options, Points, UiHover, ViewState};
 
 fn main() {
     let options = Options::from_args();
@@ -24,11 +25,14 @@ fn main() {
     }
     view.slice = options.slice.filter(|_| view.n >= 4);
     view.colour_by = options.colour_by;
+    view.mode = options.mode;
+    let rough = rough::RoughState::new(&options.timbre, options.partials, options.level);
 
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.055, 0.06, 0.07)))
         .insert_resource(view)
         .insert_resource(options)
+        .insert_resource(rough)
         .init_resource::<Points>()
         .init_resource::<UiHover>()
         .init_resource::<audio::PlayQueue>()
@@ -47,24 +51,36 @@ fn main() {
         .add_systems(
             Update,
             (
-                points::rebuild_points,
-                path::sync_progression,
-                points::tumble,
-                points::reproject,
-                points::animate_fold,
-                points::place_points,
-                points::restyle,
+                rough::switch_mode,
+                (
+                    points::rebuild_points,
+                    path::sync_progression,
+                    points::tumble,
+                    points::reproject,
+                    points::animate_fold,
+                    points::place_points,
+                    points::restyle,
+                    points::pick,
+                    path::advance_playback,
+                    path::draw,
+                )
+                    .chain()
+                    .run_if(in_mode(Mode::Chords)),
+                (rough::rebuild, rough::apply_level, rough::draw)
+                    .chain()
+                    .run_if(in_mode(Mode::Roughness)),
                 frame_camera,
-                points::pick,
-                path::advance_playback,
                 audio::play_queued,
-                path::draw,
                 scripted_screenshot,
             )
                 .chain(),
         )
         .add_systems(EguiPrimaryContextPass, ui::panel)
         .run();
+}
+
+fn in_mode(mode: Mode) -> impl Fn(Res<ViewState>) -> bool {
+    move |view: Res<ViewState>| view.mode == mode
 }
 
 fn setup_camera(mut commands: Commands, options: Res<Options>) {
@@ -83,7 +99,11 @@ fn setup_camera(mut commands: Commands, options: Res<Options>) {
 }
 
 /// Pull the camera to a distance that fits the current view.
-fn frame_camera(mut view: ResMut<ViewState>, mut camera: Single<&mut PanOrbitCamera>) {
+fn frame_camera(
+    mut view: ResMut<ViewState>,
+    options: Res<Options>,
+    mut camera: Single<&mut PanOrbitCamera>,
+) {
     // The orbit camera overwrites its targets while it initialises.
     if !view.needs_reframe || !camera.initialized {
         return;
@@ -91,8 +111,23 @@ fn frame_camera(mut view: ResMut<ViewState>, mut camera: Single<&mut PanOrbitCam
     view.needs_reframe = false;
     let range = chord_math::space::raw_range(view.n);
     let raw_extent = (range.high - range.low) as f32;
-    camera.target_radius = if view.folded { 22.0 } else { raw_extent * 2.3 };
+    camera.target_radius = match view.mode {
+        Mode::Roughness => 24.0,
+        Mode::Chords if view.folded => 22.0,
+        Mode::Chords => raw_extent * 2.3,
+    };
     camera.target_focus = Vec3::ZERO;
+    // Roughness: face the curve, look down on the surface. A view angle
+    // given on the command line wins.
+    if view.mode == Mode::Roughness && options.yaw.is_none() && options.pitch.is_none() {
+        let (yaw, pitch) = match view.n {
+            2 => (0.0, 0.0),
+            3 => (0.5, 0.95),
+            _ => (0.6, 0.35),
+        };
+        camera.target_yaw = yaw;
+        camera.target_pitch = pitch;
+    }
     camera.force_update = true;
 }
 

@@ -182,7 +182,9 @@ pub fn field(t: &Timbre, n: usize, step: f64) -> Field {
     let freqs: Vec<f64> = (0..size).map(|i| hz(i as f64 * step)).collect();
     let own: Vec<f64> = freqs.iter().map(|f| within(t, *f)).collect();
     let mut table = vec![0.0; size * size];
-    for i in 0..size {
+    // With one free voice only the held voice's row is ever read.
+    let rows = if n == 2 { 1 } else { size };
+    for i in 0..rows {
         for j in i..size {
             let value = between(t, freqs[i], freqs[j]);
             table[i * size + j] = value;

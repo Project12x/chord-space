@@ -9,10 +9,20 @@ pub enum ColourBy {
     Transposition,
 }
 
+/// Which picture is on screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    /// Chords as points, raw or folded.
+    Chords,
+    /// The roughness landscape, see `rough`.
+    Roughness,
+}
+
 /// Everything the panel controls. Systems react to the `needs_*` flags and
 /// clear them; setters keep the flags honest.
 #[derive(Resource)]
 pub struct ViewState {
+    pub mode: Mode,
     pub n: usize,
     /// Target view: false = raw voice space, true = folded.
     pub folded: bool,
@@ -36,6 +46,7 @@ impl ViewState {
     pub fn new(n: usize, folded: bool, progression_text: String) -> Self {
         let n = n.clamp(2, 6);
         Self {
+            mode: Mode::Chords,
             n,
             folded,
             fold_t: if folded { 1.0 } else { 0.0 },
@@ -148,6 +159,11 @@ pub struct Options {
     pub colour_by: ColourBy,
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
+    pub mode: Mode,
+    /// Roughness mode: "harmonic", "odd" or "stretched".
+    pub timbre: String,
+    pub partials: Option<usize>,
+    pub level: Option<f32>,
 }
 
 impl Options {
@@ -162,6 +178,10 @@ impl Options {
             colour_by: ColourBy::Type,
             yaw: None,
             pitch: None,
+            mode: Mode::Chords,
+            timbre: "harmonic".to_string(),
+            partials: None,
+            level: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(flag) = args.next() {
@@ -182,6 +202,14 @@ impl Options {
                 }
                 "--yaw" => options.yaw = value().parse().ok(),
                 "--pitch" => options.pitch = value().parse().ok(),
+                "--mode" => {
+                    if value() == "roughness" {
+                        options.mode = Mode::Roughness;
+                    }
+                }
+                "--timbre" => options.timbre = value(),
+                "--partials" => options.partials = value().parse().ok(),
+                "--level" => options.level = value().parse().ok(),
                 other => eprintln!("ignoring unknown option {other}"),
             }
         }

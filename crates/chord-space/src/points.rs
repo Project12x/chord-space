@@ -28,6 +28,21 @@ pub struct Palette {
     hues: Vec<Pair>,
 }
 
+impl Palette {
+    /// The shared unit sphere.
+    pub fn mesh(&self) -> Handle<Mesh> {
+        self.mesh.clone()
+    }
+
+    /// Material for a chord type, or the plain one for unnamed chords.
+    pub fn material(&self, type_index: Option<usize>) -> Handle<StandardMaterial> {
+        match type_index.and_then(|i| self.types.get(i)) {
+            Some(pair) => pair[0].clone(),
+            None => self.plain[0].clone(),
+        }
+    }
+}
+
 /// Colour for a transposition slice: 12 evenly spaced hues.
 pub fn hue_colour(sum_class: u8) -> Color {
     Color::hsl(sum_class as f32 * 30.0, 0.75, 0.6)

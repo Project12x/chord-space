@@ -6,7 +6,8 @@ use chord_math::{space, theory};
 
 use crate::audio::PlayQueue;
 use crate::path::ProgressionState;
-use crate::state::{ColourBy, Points, UiHover, ViewState, sounding_pitches};
+use crate::rough::{MAX_VOICES, RoughState, TimbreKind};
+use crate::state::{ColourBy, Mode, Points, UiHover, ViewState, sounding_pitches};
 
 /// Plain-language name of a basis coordinate.
 fn direction_name(coordinate: usize) -> String {
@@ -50,6 +51,7 @@ pub fn panel(
     mut contexts: EguiContexts,
     mut view: ResMut<ViewState>,
     mut progression: ResMut<ProgressionState>,
+    mut rough: ResMut<RoughState>,
     points: Res<Points>,
     mut queue: ResMut<PlayQueue>,
     mut hover: ResMut<UiHover>,
@@ -61,6 +63,19 @@ pub fn panel(
         .resizable(false)
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
+
+            ui.horizontal(|ui| {
+                ui.label("Mode");
+                for (label, mode) in [("Chords", Mode::Chords), ("Roughness", Mode::Roughness)] {
+                    if ui.selectable_label(view.mode == mode, label).clicked() {
+                        view.mode = mode;
+                    }
+                }
+            });
+            if view.mode == Mode::Roughness {
+                rough_controls(ui, &mut view, &mut rough);
+                return;
+            }
 
             ui.horizontal(|ui| {
                 ui.label("Voices");
@@ -231,4 +246,91 @@ pub fn panel(
 
     hover.0 = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     Ok(())
+}
+
+/// The panel in Roughness mode.
+fn rough_controls(ui: &mut egui::Ui, view: &mut ViewState, rough: &mut RoughState) {
+    ui.horizontal(|ui| {
+        ui.label("Voices");
+        for n in 2..=MAX_VOICES {
+            if ui.selectable_label(view.n == n, n.to_string()).clicked() {
+                view.set_voices(n);
+                rough.notice = None;
+            }
+        }
+    });
+    if let Some(notice) = &rough.notice {
+        ui.label(egui::RichText::new(notice).small());
+    }
+
+    ui.horizontal(|ui| {
+        ui.label("Timbre");
+        for (label, kind) in [
+            ("harmonic", TimbreKind::Harmonic),
+            ("odd only", TimbreKind::Odd),
+            ("stretched", TimbreKind::Stretched),
+        ] {
+            if ui.selectable_label(rough.kind == kind, label).clicked() && rough.kind != kind {
+                rough.kind = kind;
+                rough.dirty = true;
+            }
+        }
+    });
+    // Sliders report a change only when the value moved, so the field is
+    // not recomputed every frame.
+    let mut partials = rough.partials;
+    if ui.add(egui::Slider::new(&mut partials, 1..=12).text("overtones")).changed() {
+        rough.partials = partials;
+        rough.dirty = true;
+    }
+    let mut rolloff = rough.rolloff;
+    if ui.add(egui::Slider::new(&mut rolloff, 0.5..=1.0).text("roll-off")).changed() {
+        rough.rolloff = rolloff;
+        rough.dirty = true;
+    }
+    if rough.kind == TimbreKind::Stretched {
+        let mut octave = rough.octave;
+        if ui.add(egui::Slider::new(&mut octave, 1.9..=2.2).text("octave size")).changed() {
+            rough.octave = octave;
+            rough.dirty = true;
+        }
+    }
+    if view.n == 4 {
+        let mut level = rough.level;
+        if ui.add(egui::Slider::new(&mut level, 0.0..=1.0).text("level")).changed() {
+            rough.level = level;
+            rough.restyle = true;
+        }
+        if ui.checkbox(&mut rough.hide_doublings, "Hide doublings (unison, octave)").changed() {
+            rough.restyle = true;
+        }
+        ui.label(
+            egui::RichText::new(
+                "Level is the share of points drawn, smoothest first. Colour runs from the \
+                 smoothest drawn (blue) to the roughest drawn (yellow).",
+            )
+            .small()
+            .weak(),
+        );
+    } else {
+        ui.label(
+            egui::RichText::new("Height and colour are roughness: blue is smooth, yellow rough.")
+                .small()
+                .weak(),
+        );
+    }
+
+    ui.separator();
+    ui.label(
+        egui::RichText::new(
+            "Roughness is the beating between overtones (Sethares' formula). It is not a \
+             ranking of chords: it favours wide spacing. One voice is held at middle C; the \
+             axes are the other voices, in semitones above it, low to high.",
+        )
+        .small()
+        .weak(),
+    );
+    ui.label(
+        egui::RichText::new("Drag to orbit, right-drag to pan, scroll to zoom.").small().weak(),
+    );
 }

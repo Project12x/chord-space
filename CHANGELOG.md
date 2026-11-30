@@ -53,5 +53,13 @@ All notable changes to this project are documented here. The format follows
   formula's two exponent constants: four tests failed, then passed again
   once restored. Chords can now be parsed at their own size
   (`parse_chord_any`) so a triad is not padded to the view's voice count.
+- Roughness mode in the viewer (`--mode roughness`, or the Mode row in the
+  panel): the curve for 2 voices, a surface for 3 and a cloud of dots for 4,
+  with the 12-note chords of the region shown on top and timbre controls
+  that recompute the field. The Chords systems do not run while it is on
+  screen. The 4-voice Level is the share of points drawn, smoothest first,
+  not a share of the roughness range: the range is dominated by the peak
+  where all voices crowd together, which left almost nothing visible.
+  Entering the mode with 5 or 6 voices drops to 4 and says so.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.
