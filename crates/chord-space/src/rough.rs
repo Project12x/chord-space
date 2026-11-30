@@ -6,7 +6,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use chord_math::harmonicity::Harmonicity;
+use chord_math::harmonicity::{Harmonicity, mix_curves, mixed_wells};
 use chord_math::roughness::{self, Dip, Field, Timbre, Well, mixed_cost};
 use chord_math::theory;
 
@@ -338,33 +338,6 @@ fn shares_of(
     )
 }
 
-/// Rescale each curve to its own range and mix them as the fields are
-/// mixed. With no harmonicity curve the result is the rescaled roughness.
-fn mix_curves(rough: &[(f64, f64)], harmonic: &[(f64, f64)], blend: f32) -> Vec<(f64, f64)> {
-    let share = |curve: &[(f64, f64)]| -> Vec<f32> {
-        let low = curve.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-        let high = curve.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
-        let range = high - low;
-        curve
-            .iter()
-            .map(|p| if range > 1e-12 { ((p.1 - low) / range) as f32 } else { 0.0 })
-            .collect()
-    };
-    let rough_share = share(rough);
-    let harm_share = share(harmonic);
-    rough
-        .iter()
-        .enumerate()
-        .map(|(i, (semis, _))| {
-            let cost = match harm_share.get(i) {
-                Some(h) => mixed_cost(rough_share[i], *h, blend),
-                None => rough_share[i],
-            };
-            (*semis, cost as f64)
-        })
-        .collect()
-}
-
 /// Everything this mode spawns, so leaving it can clear the scene.
 #[derive(Component)]
 pub struct RoughEntity;
@@ -654,24 +627,16 @@ pub fn rebuild(
         return;
     };
     let blend = rough.blend;
-    let field = Field::mix(&rough_field, &harm_field, blend);
+    let (field, wells) =
+        mixed_wells(&timbre, &rough_field, &harm_field, &model, blend, REFINED_WELLS);
     let shares = |semis: &[f64]| shares_of(&timbre, &rough_field, &harm_field, &model, semis);
-    // The mixed cost between grid points, on the same footing as the grid
-    // but with unclamped shares: a clamped share is flat below the lowest
-    // grid value, and a well there would never be slid off the grid.
-    let cost = |semis: &[f64]| {
-        let all: Vec<f64> = std::iter::once(0.0).chain(semis.iter().copied()).collect();
-        let r = rough_field.share(roughness::chord(&timbre, &all));
-        let h = harm_field.share(model.field_value(semis));
-        (1.0 - blend as f64) * r + blend as f64 * (1.0 - h)
-    };
     rough.chords = chord_dots(&field);
     for dot in &mut rough.chords {
         let semis: Vec<f64> =
             dot.pitches[1..].iter().map(|p| *p as f64 - roughness::HELD_MIDI).collect();
         (dot.rough_share, dot.harm_share) = shares(&semis);
     }
-    rough.wells = roughness::wells_with(&field, REFINED_WELLS, cost);
+    rough.wells = wells;
     rough.well_positions = rough
         .wells
         .iter()
@@ -683,7 +648,7 @@ pub fn rebuild(
         .into_iter()
         .map(|(name, semis)| {
             let (rough_share, harm_share) = shares(&semis);
-            let value = cost(&semis);
+            let value = mixed_cost(rough_share, harm_share, blend) as f64;
             let to_well = rough
                 .wells
                 .iter()

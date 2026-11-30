@@ -2223,6 +2223,15 @@ name = "chord-math"
 version = "0.1.0"
 
 [[package]]
+name = "chord-score"
+version = "0.1.0"
+dependencies = [
+ "chord-math",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "chord-space"
 version = "0.1.0"
 dependencies = [

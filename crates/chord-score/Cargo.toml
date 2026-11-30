@@ -1,0 +1,11 @@
+[package]
+name = "chord-score"
+description = "Command-line scorer: roughness and harmonicity of tone sets, as JSON"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chord-math = { path = "../chord-math" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

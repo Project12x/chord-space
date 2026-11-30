@@ -132,5 +132,44 @@ All notable changes to this project are documented here. The format follows
   about the slider's ends was corrected, since the harmonicity end uses the
   chosen timbre and not the published spectrum. Also stated: harmonicity
   scores a chord and its mirror image alike, so major equals minor.
+- `chord-score`, a command-line program on top of `chord-math`, so
+  programs in other languages can use the same maths as the viewer. `score`
+  reads tone sets as JSON lines (semitones, cents, octaves, MIDI or hertz)
+  and writes roughness and harmonicity for each; `wells` and `dips` give
+  the wells of a field and the dips of the scale strip. The first output
+  line states the timbre and settings, so results carry what made them. A
+  wrong line gives an error line, never a crash, and lines and sets are
+  capped in size. It brings the first outside dependencies, `serde` and
+  `serde_json` (MIT or Apache-2.0), to this crate only; `chord-math` still
+  has none. Chosen over a Python extension module (a build toolchain in the
+  experiment suite for one caller) and over a second copy of the maths in
+  Python (two copies drift).
+- The well-finding for a mixed field and the mixing of strip curves moved
+  from the viewer into `chord-math` (`mixed_wells`, `mix_curves`) so the
+  viewer and the scorer share one copy. The viewer's picture is unchanged
+  (a screenshot before and after is byte-identical).
+- `tools/exp5_harmonicity.py` and its results in `outputs/exp5-harmonicity/`:
+  the saved grids of the owner's Exp 5 (tones cooled on a lattice under a
+  pair cost; Theory-Workbench, read-only) scored for harmonicity, to ask
+  whether harmonicity comes out of a pair cost without being put in. The
+  readings were fixed in `docs/scorer-design.md` before the first run.
+  Found: three-note junctions of settled grids score about 0.32 bits above
+  the same grids shuffled, in all 8 starts, for the hearing cost and for
+  the physical kernel at low temperature; for the physical kernel the gain
+  falls to 0.08 in the hottest runs. The stretched-timbre arm shows nothing
+  against a harmonic template (-0.02 to +0.02) and the same 0.32 on its own
+  stretched octave. The control kernel ("bump") shows 0.06 to 0.10.
+  What this does not show: every pair of cells in a junction is a pair of
+  neighbours with its own pair cost, so this says a pair cost is enough to
+  produce harmonic sets, not whether anything collective acts beyond pairs.
+  Exp 5's own verdicts for these grids are `CALIBRATION_PARTIAL` and
+  `INCONCLUSIVE`, and this inherits that.
+- The first run of that check was wrong and was corrected after an
+  independent review. It pooled three-note and four-note junctions; settled
+  grids' junctions are mostly threes and shuffled grids' mostly fours, and
+  threes score higher whatever they are, so every arm came out "above" for
+  that reason alone. The design had also misquoted Exp 5's junction rule
+  (exactly three notes, not three or more). The corrections are listed at
+  the top of the design.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

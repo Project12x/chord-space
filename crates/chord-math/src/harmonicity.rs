@@ -24,7 +24,7 @@
 //! Unlike roughness this scores the chord as a whole, not as a sum over
 //! pairs, and it ignores register.
 
-use crate::roughness::{Field, SPAN, Timbre};
+use crate::roughness::{self, Field, SPAN, Timbre, Well, mixed_cost};
 
 /// Standard deviation of the blur applied to every overtone, in cents.
 pub const BLUR_CENTS: f64 = 6.83;
@@ -32,7 +32,7 @@ pub const BLUR_CENTS: f64 = 6.83;
 pub const POSITIONS: usize = 1200;
 /// Positions used when filling a whole field: enough to resolve the blur,
 /// at a third of the cost.
-const FIELD_POSITIONS: usize = 400;
+pub const FIELD_POSITIONS: usize = 400;
 const CIRCLE: f64 = 1200.0;
 /// Entries per cent in the overlap table.
 const TABLE_PER_CENT: f64 = 4.0;
@@ -209,6 +209,58 @@ fn peakedness(profile: &[f64]) -> f64 {
         .sum()
 }
 
+/// The mixed field and its wells: `blend` 0 is roughness alone, 1 is
+/// harmonicity alone. Both fields must come from the same timbre, voice
+/// count and step. The `refine_limit` lowest wells are slid between grid
+/// points; the cost used there has unclamped shares, because a clamped
+/// share is flat below the lowest grid value and a well there would never
+/// leave the grid.
+pub fn mixed_wells(
+    t: &Timbre,
+    rough: &Field,
+    harmonic: &Field,
+    model: &Harmonicity,
+    blend: f32,
+    refine_limit: usize,
+) -> (Field, Vec<Well>) {
+    let field = Field::mix(rough, harmonic, blend);
+    let w = blend as f64;
+    let wells = roughness::wells_with(&field, refine_limit, |semis| {
+        let all: Vec<f64> = std::iter::once(0.0).chain(semis.iter().copied()).collect();
+        let r = rough.share(roughness::chord(t, &all));
+        let h = harmonic.share(model.field_value(semis));
+        (1.0 - w) * r + w * (1.0 - h)
+    });
+    (field, wells)
+}
+
+/// Rescale each curve to its own range and mix them as the fields are
+/// mixed. With no harmonicity curve the roughness share is returned.
+pub fn mix_curves(rough: &[(f64, f64)], harmonic: &[(f64, f64)], blend: f32) -> Vec<(f64, f64)> {
+    let share = |curve: &[(f64, f64)]| -> Vec<f32> {
+        let low = curve.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let high = curve.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+        let range = high - low;
+        curve
+            .iter()
+            .map(|p| if range > 1e-12 { ((p.1 - low) / range) as f32 } else { 0.0 })
+            .collect()
+    };
+    let rough_share = share(rough);
+    let harm_share = share(harmonic);
+    rough
+        .iter()
+        .enumerate()
+        .map(|(i, (semis, _))| {
+            let cost = match harm_share.get(i) {
+                Some(h) => mixed_cost(rough_share[i], *h, blend),
+                None => rough_share[i],
+            };
+            (*semis, cost as f64)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +352,27 @@ mod tests {
         // A flat field (zero range) mixes without NaN.
         let flat = Field::from_fn(3, 0.5, |_| 1.0);
         assert!(Field::mix(&flat, &flat, 0.5).samples.iter().all(|s| s.value.is_finite()));
+    }
+
+    #[test]
+    fn mixed_wells_follow_the_blend() {
+        let t = Timbre::harmonic(7, 0.88);
+        let rough = roughness::field(&t, 2, 0.05);
+        let model = Harmonicity::new(&t);
+        let harmonic = model.field(2, 0.05);
+        // At 0 they are the roughness wells.
+        let plain = roughness::wells(&t, &rough);
+        let (_, at_zero) = mixed_wells(&t, &rough, &harmonic, &model, 0.0, usize::MAX);
+        assert_eq!(plain.len(), at_zero.len());
+        for (a, b) in plain.iter().zip(&at_zero) {
+            assert!((a.semis[0] - b.semis[0]).abs() < 0.002);
+        }
+        // At 1 the deepest well that is not a doubling is the fifth or the
+        // fourth: they are the same pair of pitch classes, so harmonicity
+        // scores them alike.
+        let (_, at_one) = mixed_wells(&t, &rough, &harmonic, &model, 1.0, usize::MAX);
+        let best = at_one.iter().find(|w| !w.doubling).unwrap().semis[0];
+        assert!((best - 7.02).abs() < 0.05 || (best - 4.98).abs() < 0.05, "best at {best}");
     }
 
     #[test]

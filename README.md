@@ -92,11 +92,49 @@ notes there are always dips.
 Extra flags for screenshots: `--mode roughness`, `--timbre
 harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`, `--blend <0-1>`.
 
+## Scoring from the command line
+
+`chord-score` gives other programs the same numbers the viewer shows.
+
+```
+cargo build -p chord-score --release
+echo {"pitches":[0,4,7]} | target/release/chord-score score
+target/release/chord-score wells --voices 3 --blend 0.5
+target/release/chord-score dips --notes 7,11,14
+target/release/chord-score help
+```
+
+`score` takes one tone set per line as JSON: `pitches`, an optional `unit`
+(`semitones`, `cents`, `octaves`, `midi` or `hz`), an optional `ref_hz` that
+says what 0 means (middle C if absent), and an optional `id` that is written
+back. The first output line states the timbre and settings; then there is
+one line per input line, with an `error` field for a line that is wrong.
+
+### What it has been used for
+
+`tools/exp5_harmonicity.py` scores the saved grids of the owner's Exp 5
+(tones on a lattice, cooled under a pair cost) to ask whether harmonicity
+comes out without being put in. Results are in `outputs/exp5-harmonicity/`
+(`table.md`, `figure.png`, `results.json`); the readings were fixed
+beforehand in `docs/scorer-design.md`, which also lists what had to be
+corrected after the first run.
+
+Three-note junctions in settled grids score about 0.32 bits above the same
+grids shuffled, for both the hearing cost and the physical kernel at low
+temperature. The stretched-timbre arm shows nothing against a harmonic
+template and the same 0.32 on its own stretched octave. This says a pair
+cost is enough to produce harmonic sets. It does not say whether anything
+collective acts beyond pairs, because every pair of cells in a junction
+already has its own pair cost; and Exp 5's own verdicts for these grids
+are partial and inconclusive.
+
 ## Layout
 
 - `crates/chord-math`: the geometry and chord parsing, no dependencies.
   `cargo test -p chord-math` runs its tests.
 - `crates/chord-space`: the Bevy program.
+- `crates/chord-score`: the command-line scorer.
+- `tools/`: analysis scripts that call the scorer. `outputs/`: their results.
 - `docs/design.md`, `docs/plan.md`: what was decided and why.
   `docs/roughness-design.md`, `docs/roughness-plan.md`: the same for
   Roughness mode.
@@ -108,7 +146,8 @@ harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`, `--blend <0-1>`.
   `rough-n4.png` (level 0.04), `rough-stretched.png` (stretched timbre),
   `rough-named-n3.png` and `rough-named-n4.png` (named chords listed),
   `blend-n3-half.png`, `blend-n3-harmonicity.png` and `blend-n4-half.png`
-  (the Measure slider at 0.5, 1 and 0.5).
+  (the Measure slider at 0.5, 1 and 0.5). Also pending:
+  `outputs/exp5-harmonicity/figure.png` (2026-11-30).
 
 ## Not in this version
 
