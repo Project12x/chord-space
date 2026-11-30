@@ -6,9 +6,9 @@ Changed while building (my calls): the 4-voice Level is the share of grid
 points drawn, smoothest first, not a roughness threshold, because the
 field's range is dominated by the peak where the voices crowd together;
 wells are solid pink dots, the 60 smoothest; the scale strip is a window at
-the bottom left. Found while building: a probe voice landing exactly on a
-stacked note does not beat against it, so the stacked chords' own notes are
-always dips of the scale strip.
+the bottom left. Found while building: when the probe voice lands exactly
+on a stacked note inside its octave, their matching overtones stop beating,
+so those notes are always dips of the scale strip.
 
 ## Intent
 

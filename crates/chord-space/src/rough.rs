@@ -648,10 +648,15 @@ pub fn apply_level(
     for entity in &cloud {
         commands.entity(entity).despawn();
     }
+    let mesh = cloud_mesh(field, rough.level, rough.hide_doublings);
+    // At level 0 there is nothing to draw; do not hand Bevy an empty mesh.
+    if mesh.count_vertices() == 0 {
+        return;
+    }
     commands.spawn((
         RoughEntity,
         RoughCloud,
-        Mesh3d(meshes.add(cloud_mesh(field, rough.level, rough.hide_doublings))),
+        Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(field_material(&mut materials)),
     ));
 }

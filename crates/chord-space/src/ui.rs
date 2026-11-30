@@ -288,22 +288,24 @@ fn rough_controls(
             }
         }
     });
-    // Sliders report a change only when the value moved, so the field is
-    // not recomputed every frame.
-    let mut partials = rough.partials;
-    if ui.add(egui::Slider::new(&mut partials, 1..=12).text("overtones")).changed() {
-        rough.partials = partials;
+    // Recomputing the field takes a noticeable moment at 3 and 4 voices, so
+    // a dragged slider applies when it is let go, not on every frame of the
+    // drag. Typing a value or clicking the track applies at once.
+    let settled = |response: &egui::Response| {
+        response.drag_stopped() || (response.changed() && !response.dragged())
+    };
+    let response = ui.add(egui::Slider::new(&mut rough.partials, 1..=12).text("overtones"));
+    if settled(&response) {
         rough.dirty = true;
     }
-    let mut rolloff = rough.rolloff;
-    if ui.add(egui::Slider::new(&mut rolloff, 0.5..=1.0).text("roll-off")).changed() {
-        rough.rolloff = rolloff;
+    let response = ui.add(egui::Slider::new(&mut rough.rolloff, 0.5..=1.0).text("roll-off"));
+    if settled(&response) {
         rough.dirty = true;
     }
     if rough.kind == TimbreKind::Stretched {
-        let mut octave = rough.octave;
-        if ui.add(egui::Slider::new(&mut octave, 1.9..=2.2).text("octave size")).changed() {
-            rough.octave = octave;
+        let response =
+            ui.add(egui::Slider::new(&mut rough.octave, 1.9..=2.2).text("octave size"));
+        if settled(&response) {
             rough.dirty = true;
         }
     }
@@ -493,12 +495,20 @@ fn scale_strip(
             dim,
         );
     }
-    // The stacked notes, by pitch class.
+    // The stacked notes. One inside this octave is drawn solid and always
+    // has a dip on it; one above the octave is drawn faint at its note name,
+    // and need not have one.
     for note in &rough.strip.notes {
-        let x = x_of(note.rem_euclid(12.0));
+        let inside = (0.0..=roughness::SPAN).contains(note);
+        let x = x_of(if inside { *note } else { note.rem_euclid(12.0) });
+        let colour = if inside {
+            egui::Color32::from_rgb(245, 184, 51)
+        } else {
+            egui::Color32::from_rgb(110, 88, 40)
+        };
         painter.line_segment(
             [egui::pos2(x, bottom - 8.0), egui::pos2(x, bottom)],
-            egui::Stroke::new(3.0, egui::Color32::from_rgb(245, 184, 51)),
+            egui::Stroke::new(3.0, colour),
         );
     }
 
@@ -551,7 +561,8 @@ fn scale_strip(
         egui::RichText::new(format!(
             "Scale: {notes} notes. Dips are where one more voice beats least against these \
              chords; a pink dot is a dip at least the depth cut times as deep as the deepest. \
-             Labels give the nearest piano note and the offset in cents. Click a dot to hear it."
+             Labels give the nearest piano note and the offset in cents. Click a dot to hear it. \
+             Gold ticks are the chords' notes (faint: sounding above this octave)."
         ))
         .small()
         .weak(),

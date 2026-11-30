@@ -73,11 +73,18 @@ All notable changes to this project are documented here. The format follows
   roughness one more voice would feel across the octave. Every dip is
   drawn; those at least the "depth cut" times as deep as the deepest are
   marked, named with their offset in cents and playable, singly or as a
-  scale. Known limit: a voice landing exactly on a note already in the
-  chords does not beat against it, so the chords' own notes are always
-  dips. With piano-tuned chords the strip mostly hands back their notes;
-  the dips between them are what the timbre adds.
+  scale. Known limit: when the extra voice lands exactly on a note already
+  sounding in this octave, their matching overtones stop beating, which
+  makes a sharp dip there. So the chords' own notes in this octave are
+  always dips: with piano-tuned chords the strip mostly hands back their
+  notes, and the dips between them are what the timbre adds.
 - README section for Roughness mode, including what it does not claim, and
   four screenshots in `media/` (gallery intake still pending).
+- Review fixes for Roughness mode: a dragged timbre slider now applies
+  when it is let go (recomputing the field and wells on every frame of a
+  drag stalled the view at 3 and 4 voices); notes of the stacked chords
+  that sound above the strip's octave are drawn faint, since they need not
+  have a dip; level 0 no longer builds an empty mesh; the wording of the
+  scale strip's known limit was corrected.
 - `Cargo.lock` is committed although the machine's global ignore lists it:
   this is a program, and Bevy's API moves between versions.

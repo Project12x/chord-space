@@ -67,8 +67,9 @@ picture of the same space: how rough each chord sounds for a chosen timbre.
 
 What it does not claim: roughness is not a ranking of chords. It favours
 wide spacing, so the major triad is a well but not the deepest. And in the
-scale strip a voice landing exactly on a note already sounding does not beat
-against it, so the chords' own notes are always dips.
+scale strip, when the extra voice lands exactly on a note already sounding
+in that octave, their matching overtones stop beating, so the chords' own
+notes there are always dips.
 
 Extra flags for screenshots: `--mode roughness`, `--timbre
 harmonic|odd|stretched`, `--partials <1-12>`, `--level <0-1>`.
